@@ -541,59 +541,57 @@ export default function BookDetailPage() {
               )}
             </div>
           </div>
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <div className="flex-1">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                {book.name}
-              </h1>
-              {book.author && (
-                <p className="mt-0.5 text-base text-muted-foreground sm:text-lg">
-                  by {book.author}
-                </p>
-              )}
-            </div>
-            <div className="flex items-start gap-2">
-              {book.communityBookId && communityInfo && (
-                <div className="flex flex-col items-end gap-2">
-                  <Link
-                    href={`/communities/${communityInfo.slug}`}
-                    className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 transition-colors"
-                  >
-                    <Users className="h-3 w-3" />
-                    {communityInfo.name}
-                  </Link>
-                  <Button
-                    asChild
-                    size="sm"
-                    variant="outline"
-                  >
-                    <Link
-                      href={`/communities/${communityInfo.slug}/books/${book.communityBookId}`}
-                    >
-                      <MessageSquareText className="h-4 w-4" />
-                      Community reflections
-                    </Link>
-                  </Button>
-                </div>
-              )}
+          {/* Status pills sit above the title, so a long title gets the full
+              width instead of being squeezed into a narrow column beside them. */}
+          {(isPublicBook ||
+            book.markedCompleteAt != null ||
+            (book.communityBookId && communityInfo)) && (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               {isPublicBook && (
-                <>
-                  <span className="rounded-full bg-green-100 px-2 py-1 text-xs font-medium text-green-800 dark:bg-green-900 dark:text-green-200">
-                    Public
-                  </span>
-                </>
+                <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900 dark:text-green-200">
+                  Public
+                </span>
               )}
               {!canEdit && isPublicBook && (
-                <span className="rounded-full bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground">
+                <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
                   Read Only
                 </span>
               )}
               {book.markedCompleteAt != null && (
-                <span className="rounded-full bg-primary/15 px-2 py-1 text-xs font-medium text-primary">
+                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
                   Marked complete
                 </span>
               )}
+              {book.communityBookId && communityInfo && (
+                <Link
+                  href={`/communities/${communityInfo.slug}`}
+                  className="inline-flex min-w-0 items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80"
+                >
+                  <Users className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{communityInfo.name}</span>
+                </Link>
+              )}
             </div>
+          )}
+          <div className="mb-2">
+            <h1 className="text-pretty break-words text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-3xl">
+              {book.name}
+            </h1>
+            {book.author && (
+              <p className="mt-1 text-base text-muted-foreground sm:text-lg">
+                by {book.author}
+              </p>
+            )}
+            {book.communityBookId && communityInfo && (
+              <Button asChild size="sm" variant="outline" className="mt-3">
+                <Link
+                  href={`/communities/${communityInfo.slug}/books/${book.communityBookId}`}
+                >
+                  <MessageSquareText className="h-4 w-4" />
+                  Community reflections
+                </Link>
+              </Button>
+            )}
           </div>
           {/* Book facts as compact chips instead of "Label: value" lines. */}
           <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground sm:text-sm">

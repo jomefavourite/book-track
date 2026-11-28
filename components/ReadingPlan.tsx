@@ -489,7 +489,7 @@ function PlanDialog({
   };
 
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+    <DialogContent className="sm:max-w-md">
       <DialogHeader>
         <DialogTitle>{editing ? "Edit planned book" : "Plan a book"}</DialogTitle>
         <DialogDescription>

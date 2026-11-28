@@ -323,3 +323,18 @@ body {
 body {
   padding-bottom: var(--mobile-tabbar-offset);
 }
+
+/* ---------------------------------------------------------------- */
+/* No zoom on focus (iOS)                                           */
+/* iOS Safari zooms the page when a text field under 16px is        */
+/* focused, which knocks dialogs out of place. Below md, small text */
+/* fields are bumped to 16px. Unlayered, so it beats text-sm/xs.     */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 767.98px) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="color"]):not(.text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl),
+  textarea:not(.text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl),
+  select:not(.text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl) {
+    font-size: 16px;
+  }
+}

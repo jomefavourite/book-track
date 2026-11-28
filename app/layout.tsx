@@ -5,6 +5,7 @@ import "./globals.css";
 import { ClerkProvider } from "@clerk/nextjs";
 import { ConvexClientProvider } from "@/lib/convex";
 import SyncUser from "@/components/SyncUser";
+import VisualViewportSync from "@/components/VisualViewportSync";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/toaster";
 import { Analytics } from "@vercel/analytics/next";
@@ -120,6 +121,7 @@ export default function RootLayout({
           >
             <ConvexClientProvider>
             <SyncUser />
+            <VisualViewportSync />
             {children}
             <Toaster />
           </ConvexClientProvider>
