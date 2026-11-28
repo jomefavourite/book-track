@@ -8,6 +8,10 @@ export default defineSchema({
     email: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
     slug: v.string(),
+    /** Links shown on the public profile, one per platform. URLs are normalized on save (lib/socialLinks.ts) */
+    socialLinks: v.optional(
+      v.array(v.object({ platform: v.string(), url: v.string() }))
+    ),
     createdAt: v.number(),
     updatedAt: v.number(),
     // Reminder settings

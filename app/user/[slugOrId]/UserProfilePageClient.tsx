@@ -20,6 +20,7 @@ import {
   Tag,
   Flame,
   Settings as SettingsIcon,
+  Pencil,
 } from "lucide-react";
 import { format } from "date-fns";
 import { parseDateFromStorage } from "@/lib/dateUtils";
@@ -42,6 +43,8 @@ import {
 import BookCardSkeleton from "@/components/BookCardSkeleton";
 import { ProfileSkeleton } from "@/components/CommunityCardSkeleton";
 import { Button } from "@/components/ui/button";
+import EditProfileDialog from "@/components/EditProfileDialog";
+import SocialLinksList, { toSocialLinks } from "@/components/SocialLinks";
 
 type ProfileTab = "overview" | "books" | "plan";
 
@@ -67,10 +70,17 @@ export default function UserProfilePage() {
   const { user: viewer } = useUser();
   const slugOrId = (params?.slugOrId as string) ?? "";
 
-  const { data: profileUser, isPending: userPending } = useQuery({
+  const { data: liveProfileUser, isPending: userPending } = useQuery({
     ...convexQuery(api.users.getUserBySlugOrId, { slugOrId }),
     enabled: !!slugOrId,
   });
+  // Saving a new name moves the profile to a new slug, so the live lookup under
+  // the old slug briefly returns nothing before we navigate to the new link.
+  // Keep showing the profile as it was (not "User not found") for that moment.
+  const [renameSnapshot, setRenameSnapshot] = useState<typeof liveProfileUser>(null);
+  const profileUser =
+    liveProfileUser ??
+    (renameSnapshot && renameSnapshot.slug === slugOrId ? renameSnapshot : liveProfileUser);
 
   const { data: books = [], isPending: booksPending } = useQuery({
     ...convexQuery(api.books.getBooksForProfile, {
@@ -256,6 +266,19 @@ export default function UserProfilePage() {
   );
 
   const [copied, setCopied] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const socialLinks = useMemo(
+    () => toSocialLinks(profileUser?.socialLinks),
+    [profileUser?.socialLinks]
+  );
+
+  const handleProfileSaved = (newSlug: string) => {
+    if (newSlug === profileUser?.slug) return;
+    const query = searchParams.toString();
+    router.replace(`/user/${newSlug}${query ? `?${query}` : ""}`, {
+      scroll: false,
+    });
+  };
 
   const handleShare = async () => {
     const url =
@@ -405,6 +428,18 @@ export default function UserProfilePage() {
                 {isOwnProfile && (
                   <Button
                     variant="outline"
+                    size="sm"
+                    onClick={() => setEditOpen(true)}
+                    className="gap-2 rounded-full"
+                  >
+                    <Pencil className="h-4 w-4" />
+                    <span className="hidden sm:inline">Edit profile</span>
+                    <span className="sm:hidden">Edit</span>
+                  </Button>
+                )}
+                {isOwnProfile && (
+                  <Button
+                    variant="outline"
                     size="icon"
                     asChild
                     className="h-9 w-9 rounded-full"
@@ -441,6 +476,21 @@ export default function UserProfilePage() {
                   </span>
                 )}
               </div>
+              {socialLinks.length > 0 ? (
+                <div className="mt-3">
+                  <SocialLinksList links={socialLinks} isOwnProfile={isOwnProfile} />
+                </div>
+              ) : (
+                isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => setEditOpen(true)}
+                    className="mt-3 text-sm font-medium text-primary hover:underline"
+                  >
+                    + Add your social links so readers can find you
+                  </button>
+                )
+              )}
             </div>
           </div>
 
@@ -701,6 +751,16 @@ export default function UserProfilePage() {
           )}
         </Tabs>
       </div>
+      {isOwnProfile && (
+        <EditProfileDialog
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          currentSlug={profileUser.slug}
+          socialLinks={socialLinks}
+          onRenameStart={() => setRenameSnapshot(profileUser)}
+          onSaved={handleProfileSaved}
+        />
+      )}
     </>
   );
 }

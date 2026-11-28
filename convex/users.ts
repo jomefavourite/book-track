@@ -1,6 +1,12 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getClerkId, requireClerkId } from "./authHelpers";
+import {
+  MAX_SOCIAL_LINKS,
+  isSocialPlatform,
+  normalizeSocialLink,
+  type SocialLink,
+} from "../lib/socialLinks";
 
 function slugify(name: string): string {
   return name
@@ -91,7 +97,7 @@ export const syncUser = mutation({
         });
       }
 
-      return { userId: existing._id, isNew: false };
+      return { userId: existing._id, isNew: false, slug };
     }
 
     const userId = await ctx.db.insert("users", {
@@ -103,7 +109,7 @@ export const syncUser = mutation({
       createdAt: now,
       updatedAt: now,
     });
-    return { userId, isNew: true };
+    return { userId, isNew: true, slug };
   },
 });
 
@@ -195,5 +201,50 @@ export const updateProfile = mutation({
     }
 
     return user._id;
+  },
+});
+
+/**
+ * Replaces the caller's profile social links. Each value can be a handle or a
+ * link; it's normalized to a canonical URL on the platform's own site, so the
+ * profile never links somewhere the reader didn't intend.
+ */
+export const updateSocialLinks = mutation({
+  args: {
+    links: v.array(v.object({ platform: v.string(), value: v.string() })),
+  },
+  handler: async (ctx, args) => {
+    const clerkId = await requireClerkId(ctx);
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
+      .unique();
+    if (!user) throw new Error("User not found");
+
+    if (args.links.length > MAX_SOCIAL_LINKS) {
+      throw new Error(`You can add up to ${MAX_SOCIAL_LINKS} links.`);
+    }
+
+    const seen = new Set<string>();
+    const socialLinks: SocialLink[] = [];
+    for (const link of args.links) {
+      if (!isSocialPlatform(link.platform)) {
+        throw new Error("Pick a platform for each link.");
+      }
+      if (seen.has(link.platform)) {
+        throw new Error("Each platform can only be added once.");
+      }
+      seen.add(link.platform);
+      socialLinks.push({
+        platform: link.platform,
+        url: normalizeSocialLink(link.platform, link.value),
+      });
+    }
+
+    await ctx.db.patch(user._id, {
+      socialLinks: socialLinks.length > 0 ? socialLinks : undefined,
+      updatedAt: Date.now(),
+    });
+    return socialLinks;
   },
 });
