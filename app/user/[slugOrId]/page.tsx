@@ -24,7 +24,7 @@ export async function generateMetadata({
   }
 
   const displayName =
-    profile.user.name || profile.user.email?.split("@")[0] || "Reader";
+    profile.user.name || "Reader";
   const description =
     profile.stats.totalBooks > 0
       ? profile.stats.totalPagesRead > 0

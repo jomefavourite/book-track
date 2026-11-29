@@ -135,12 +135,18 @@ export const getUserBySlugOrId = query({
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", slugOrId))
       .unique();
-    if (byClerk) return byClerk;
     // Then by slug
-    return await ctx.db
-      .query("users")
-      .withIndex("by_slug", (q) => q.eq("slug", slugOrId))
-      .unique();
+    const user =
+      byClerk ??
+      (await ctx.db
+        .query("users")
+        .withIndex("by_slug", (q) => q.eq("slug", slugOrId))
+        .unique());
+    if (!user) return null;
+    // Profiles are public: never send the email address to the client.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { email: _email, ...publicUser } = user;
+    return publicUser;
   },
 });
 
