@@ -357,7 +357,7 @@ export default function UserProfilePage() {
   }
 
   const displayName =
-    profileUser.name || profileUser.email?.split("@")[0] || "Reader";
+    profileUser.name || "Reader";
 
   const currentlyReading = books
     .filter(
@@ -458,11 +458,7 @@ export default function UserProfilePage() {
                 {displayName}
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                {isOwnProfile && profileUser.email ? (
-                  <span className="truncate">{profileUser.email}</span>
-                ) : (
-                  <span>Public reading tracker</span>
-                )}
+                <span>Public reading tracker</span>
                 {stats.readingSince && (
                   <span className="inline-flex items-center gap-1">
                     <Calendar className="h-3.5 w-3.5" />
