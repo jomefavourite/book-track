@@ -710,7 +710,7 @@ export default function UserProfilePage() {
                   <BookCardSkeleton key={index} />
                 ))}
               </div>
-            ) : !selectedTag && !selectedMonth ? (
+            ) : visibleBooks.length === 0 && !selectedTag && !selectedMonth ? (
               <Card className="p-8 text-center">
                 <p className="text-muted-foreground">
                   {isOwnProfile ? "No books yet." : "No public books yet."}
@@ -738,6 +738,7 @@ export default function UserProfilePage() {
               status={booksPageStatus}
               loadMore={loadMoreBooks}
               pageSize={BOOKS_PAGE_SIZE}
+              loadedCount={visibleBooks.length}
             />
           </TabsContent>
 

@@ -12,18 +12,23 @@ type PaginationStatus =
 
 /**
  * Sits under a paginated list and loads the next page when it scrolls into
- * view. It keeps loading while it stays in view, so filtered pages that come
- * back short (or empty) don't leave the list stuck. The button is a fallback
- * for keyboards and for browsers without IntersectionObserver.
+ * view, and keeps loading while it stays in view. Filtered pages can come
+ * back short or empty, so it also loads on its own until `loadedCount` reaches
+ * one page: a loading skeleton can push it off screen, and the list would
+ * otherwise wait for a scroll that never comes. The button is a fallback for
+ * keyboards and for browsers without IntersectionObserver.
  */
 export default function LoadMoreOnScroll({
   status,
   loadMore,
   pageSize,
+  loadedCount,
 }: {
   status: PaginationStatus;
   loadMore: (numItems: number) => void;
   pageSize: number;
+  /** How many matching items are loaded so far */
+  loadedCount: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(false);
@@ -41,8 +46,9 @@ export default function LoadMoreOnScroll({
   }, []);
 
   useEffect(() => {
-    if (inView && status === "CanLoadMore") loadMore(pageSize);
-  }, [inView, status, loadMore, pageSize]);
+    if (status !== "CanLoadMore") return;
+    if (inView || loadedCount < pageSize) loadMore(pageSize);
+  }, [inView, status, loadMore, pageSize, loadedCount]);
 
   if (status === "Exhausted" || status === "LoadingFirstPage") {
     return <div ref={ref} aria-hidden />;

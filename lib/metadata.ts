@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ConvexHttpClient } from "convex/browser";
+import { unstable_cache } from "next/cache";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
@@ -118,17 +119,21 @@ type ProfileBook = {
   ignorePages?: boolean;
 };
 
-export async function getProfileMetadataBySlugOrId(slugOrId: string) {
-  const client = getConvexClient();
-  if (!client || !slugOrId) {
-    return null;
-  }
+/**
+ * Page metadata (titles, descriptions) is cached for a few minutes. On a tap
+ * between pages, Next.js waits for metadata before it switches, so running
+ * these Convex queries on every request held Discover and profiles on screen
+ * for most of a second. Errors aren't cached: the loaders throw, and the
+ * exported helpers turn that into `null` outside the cache.
+ */
+const METADATA_REVALIDATE_SECONDS = 300;
 
-  try {
+const loadProfileMetadata = unstable_cache(
+  async (slugOrId: string) => {
+    const client = getConvexClient();
+    if (!client) return null;
     const user = await client.query(api.users.getUserBySlugOrId, { slugOrId });
-    if (!user) {
-      return null;
-    }
+    if (!user) return null;
 
     const books = await client.query(api.books.getBooksForProfile, {
       profileUserId: user.clerkId,
@@ -155,6 +160,15 @@ export async function getProfileMetadataBySlugOrId(slugOrId: string) {
         totalPagesRead,
       },
     };
+  },
+  ["profile-metadata"],
+  { revalidate: METADATA_REVALIDATE_SECONDS }
+);
+
+export async function getProfileMetadataBySlugOrId(slugOrId: string) {
+  if (!slugOrId) return null;
+  try {
+    return await loadProfileMetadata(slugOrId);
   } catch {
     return null;
   }
@@ -193,14 +207,19 @@ export async function getInviteMetadata(token: string) {
   }
 }
 
-export async function getPublicLibraryMetadata() {
-  const client = getConvexClient();
-  if (!client) {
-    return null;
-  }
-
-  try {
+const loadPublicLibraryMetadata = unstable_cache(
+  async () => {
+    const client = getConvexClient();
+    if (!client) return null;
     return await client.query(api.books.getPublicBooksStats, {});
+  },
+  ["public-library-metadata"],
+  { revalidate: METADATA_REVALIDATE_SECONDS }
+);
+
+export async function getPublicLibraryMetadata() {
+  try {
+    return await loadPublicLibraryMetadata();
   } catch {
     return null;
   }
