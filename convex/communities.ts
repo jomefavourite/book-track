@@ -1395,6 +1395,8 @@ export const trackCommunityBook = mutation({
       startDate: communityBook.startDate,
       endDate: communityBook.endDate,
       isPublic: false,
+      // Daily notes default to public, matching personal books.
+      shareMergedReflection: true,
       communityBookId: args.communityBookId,
       createdAt: Date.now(),
     });

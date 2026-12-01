@@ -115,6 +115,25 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_user_and_year", ["userId", "year"]),
 
+  /**
+   * One general note per book, alongside the per-day
+   * `readingSessions.reflectionNote`. Public by default: anyone who can see the
+   * book can read it unless the owner marks it private. Kept out of `books` so
+   * that visibility is enforced in one place (convex/bookNotes.ts).
+   */
+  bookNotes: defineTable({
+    bookId: v.id("books"),
+    userId: v.string(),
+    /** Empty when the owner has only set privacy, or cleared the note */
+    content: v.string(),
+    /** Absent ⇒ public */
+    isPrivate: v.optional(v.boolean()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_book", ["bookId"])
+    .index("by_user", ["userId"]),
+
   userTags: defineTable({
     userId: v.string(),
     label: v.string(),
