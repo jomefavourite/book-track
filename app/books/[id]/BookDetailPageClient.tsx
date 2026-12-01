@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import CalendarView from "@/components/CalendarView";
 import DaysView from "@/components/DaysView";
+import BookGeneralNote from "@/components/BookGeneralNote";
 import Navigation from "@/components/Navigation";
 import { BookDetailSkeleton } from "@/components/CommunityCardSkeleton";
 import { useParams, useRouter } from "next/navigation";
@@ -38,6 +39,8 @@ import {
   Check,
   ExternalLink,
   FileText,
+  Globe,
+  Lock,
   ListChecks,
   Timer,
   UserRound,
@@ -354,6 +357,12 @@ export default function BookDetailPage() {
 
   const isCommunityBook = !!book?.communityBookId;
   const canSeeReflections = canEdit || isPublicBook;
+  const dailyNotesVisibility: "public" | "community" | "private" =
+    book?.shareMergedReflection
+      ? "public"
+      : isCommunityBook
+        ? "community"
+        : "private";
 
   const showMarkCompleteButton = Boolean(
     canEdit &&
@@ -839,154 +848,187 @@ export default function BookDetailPage() {
         )}
 
         {canSeeReflections && bookView === "reflections" ? (
-          <Card className="p-4 sm:p-5">
-            <p className="mb-3 text-sm text-muted-foreground">
-              {canEdit
-                ? isCommunityBook
-                  ? "Your daily notes are shared with members of this community. You can also share the merged reflection publicly."
-                  : "Your daily notes are private. You can share the merged reflection publicly."
-                : "Shared merged reflection from this reading journey."}
-            </p>
-            <div className="mb-3 flex flex-wrap gap-2">
-              {canEdit && (
-                <Button
-                  type="button"
-                  variant={
-                    book.shareMergedReflection ? "secondary" : "outline"
-                  }
-                  size="sm"
-                  disabled={shareReflectionPending || !book.isPublic}
-                  onClick={() => {
-                    if (!user?.id) return;
-                    const shareMergedReflection = !book.shareMergedReflection;
-                    void setMergedReflectionSharing({
-                      bookId,
-                      shareMergedReflection,
-                    }).then(() => {
-                      if (shareMergedReflection) {
-                        trackEvent("reflections_shared");
-                      }
-                    });
-                  }}
-                  title={
-                    book.isPublic
-                      ? undefined
-                      : "Make the book public before sharing merged reflections"
-                  }
-                >
-                  {book.shareMergedReflection
-                    ? "Public reflection on"
-                    : "Share merged note"}
-                </Button>
-              )}
-              {reflections.length > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleCopyReflections}
-                  className="gap-1.5"
-                >
-                  {copiedReflections ? (
-                    <Check className="h-4 w-4" />
-                  ) : (
-                    <Copy className="h-4 w-4" />
-                  )}
-                  {copiedReflections ? "Copied" : "Copy"}
-                </Button>
-              )}
-            </div>
+          <Card className="divide-y divide-border p-0">
+            <BookGeneralNote
+              bookId={bookId}
+              canEdit={canEdit}
+              bookIsPublic={Boolean(book.isPublic)}
+            />
 
-            {reflections.length > 0 ? (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                {canEdit && (
-                  <div className="space-y-3">
-                    <h4 className="text-sm font-medium text-foreground">
-                      Daily Notes
-                    </h4>
-                    <div className="max-h-80 space-y-3 overflow-y-auto rounded-md border border-border p-3">
-                      {reflections.map((reflection) => (
-                        <article
-                          key={reflection._id}
-                          className="border-b border-border pb-3 last:border-0 last:pb-0"
-                        >
-                          <div className="mb-1 text-xs font-medium text-muted-foreground">
-                            {format(
-                              parseDateFromStorage(reflection.date),
-                              "MMMM d, yyyy"
-                            )}
-                          </div>
-                          <p className="whitespace-pre-wrap text-sm text-foreground">
-                            {reflection.reflectionNote}
-                          </p>
-                        </article>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <div className="space-y-3">
-                  <h4 className="text-sm font-medium text-foreground">
-                    Merged Note
-                  </h4>
-                  <pre className="max-h-96 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-muted p-3 font-sans text-sm leading-6 text-foreground">
-                    {mergedReflectionText}
-                  </pre>
+            <section className="p-4 sm:p-5">
+              <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 sm:flex-1">
+                  <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-foreground">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <BookOpenText className="h-4 w-4 shrink-0" />
+                      Daily notes
+                    </span>
+                    {reflections.length > 0 && (
+                      <span className="rounded-full bg-muted px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+                        {reflections.length}
+                      </span>
+                    )}
+                    {canEdit && (
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                          dailyNotesVisibility === "public"
+                            ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                            : "border-border bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {dailyNotesVisibility === "public" ? (
+                          <Globe className="h-3 w-3" />
+                        ) : dailyNotesVisibility === "community" ? (
+                          <Users className="h-3 w-3" />
+                        ) : (
+                          <Lock className="h-3 w-3" />
+                        )}
+                        {dailyNotesVisibility === "public"
+                          ? "Public"
+                          : dailyNotesVisibility === "community"
+                            ? "Community"
+                            : "Private"}
+                      </span>
+                    )}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {!canEdit
+                      ? "What the reader wrote after each reading day."
+                      : dailyNotesVisibility === "public"
+                        ? book.isPublic
+                          ? "Public: anyone who views this book can read them."
+                          : `Public: visitors will see them when this book is public. The book is private now, so only you${
+                              isCommunityBook ? " and community members" : ""
+                            } can see them.`
+                        : dailyNotesVisibility === "community"
+                          ? "Private: only you and members of this community can see these."
+                          : "Private: only you can see these."}
+                  </p>
                 </div>
-              </div>
-            ) : (
-              <div className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
-                {canEdit
-                  ? "No reflection notes yet. Mark a day as read, then add a note from that day."
-                  : "No shared reflection is available for this book."}
-              </div>
-            )}
 
-            {canEdit && staleReflections.length > 0 && (
-              <div className="mt-4 border-t border-border pt-4">
-                <button
-                  type="button"
-                  onClick={() => setStaleReflectionsOpen((open) => !open)}
-                  className="flex w-full items-center justify-between gap-3 text-left"
-                  aria-expanded={staleReflectionsOpen}
-                >
-                  <span className="text-sm font-medium text-foreground">
-                    Previous attempts ({staleReflections.length})
-                  </span>
-                  <ChevronDown
-                    className={`h-5 w-5 shrink-0 text-muted-foreground transition-transform ${
-                      staleReflectionsOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-
-                {staleReflectionsOpen && (
-                  <div className="mt-3 space-y-2">
-                    <p className="text-xs text-muted-foreground">
-                      Notes from before this book was reset. These are
-                      read-only.
-                    </p>
-                    <div className="max-h-80 space-y-3 overflow-y-auto rounded-md border border-border p-3 opacity-80">
-                      {staleReflections.map((reflection) => (
-                        <article
-                          key={reflection._id}
-                          className="border-b border-border pb-3 last:border-0 last:pb-0"
-                        >
-                          <div className="mb-1 text-xs font-medium text-muted-foreground">
-                            {format(
-                              parseDateFromStorage(reflection.date),
-                              "MMMM d, yyyy"
-                            )}
-                          </div>
-                          <p className="whitespace-pre-wrap text-sm text-foreground">
-                            {reflection.reflectionNote}
-                          </p>
-                        </article>
-                      ))}
-                    </div>
+                {(canEdit || reflections.length > 0) && (
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {canEdit && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5"
+                        disabled={shareReflectionPending}
+                        onClick={() => {
+                          const shareMergedReflection =
+                            !book.shareMergedReflection;
+                          void setMergedReflectionSharing({
+                            bookId,
+                            shareMergedReflection,
+                          }).then(() => {
+                            if (shareMergedReflection) {
+                              trackEvent("reflections_shared");
+                            }
+                          });
+                        }}
+                      >
+                        {book.shareMergedReflection ? (
+                          <Lock className="h-3.5 w-3.5" />
+                        ) : (
+                          <Globe className="h-3.5 w-3.5" />
+                        )}
+                        {book.shareMergedReflection
+                          ? "Make private"
+                          : "Make public"}
+                      </Button>
+                    )}
+                    {reflections.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleCopyReflections}
+                        className="gap-1.5"
+                      >
+                        {copiedReflections ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        {copiedReflections ? "Copied" : "Copy all"}
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
-            )}
+
+              {reflections.length > 0 ? (
+                <ol className="divide-y divide-border">
+                  {reflections.map((reflection) => (
+                    <li key={reflection._id} className="py-3 first:pt-1 last:pb-0">
+                      <time
+                        dateTime={reflection.date}
+                        className="text-xs font-medium text-muted-foreground"
+                      >
+                        {format(
+                          parseDateFromStorage(reflection.date),
+                          "EEE, MMMM d, yyyy"
+                        )}
+                      </time>
+                      <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
+                        {reflection.reflectionNote}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
+                  {canEdit
+                    ? "No daily notes yet. Mark a day as read on the Schedule tab, then add a note to it."
+                    : "The reader hasn't shared any daily notes."}
+                </p>
+              )}
+
+              {canEdit && staleReflections.length > 0 && (
+                <div className="mt-4 border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setStaleReflectionsOpen((open) => !open)}
+                    className="flex w-full items-center justify-between gap-3 text-left text-sm font-medium text-muted-foreground hover:text-foreground"
+                    aria-expanded={staleReflectionsOpen}
+                  >
+                    Notes from previous attempts ({staleReflections.length})
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 transition-transform ${
+                        staleReflectionsOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {staleReflectionsOpen && (
+                    <div className="mt-2">
+                      <p className="mb-1 text-xs text-muted-foreground">
+                        Written before this book was reset. Read-only.
+                      </p>
+                      <ol className="divide-y divide-border opacity-80">
+                        {staleReflections.map((reflection) => (
+                          <li key={reflection._id} className="py-3 last:pb-0">
+                            <time
+                              dateTime={reflection.date}
+                              className="text-xs font-medium text-muted-foreground"
+                            >
+                              {format(
+                                parseDateFromStorage(reflection.date),
+                                "EEE, MMMM d, yyyy"
+                              )}
+                            </time>
+                            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
+                              {reflection.reflectionNote}
+                            </p>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
           </Card>
         ) : (
           <>

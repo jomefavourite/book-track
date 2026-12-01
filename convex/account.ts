@@ -57,6 +57,14 @@ export const deleteMyAccount = mutation({
       await ctx.db.delete(session._id);
     }
 
+    const bookNotes = await ctx.db
+      .query("bookNotes")
+      .withIndex("by_user", (q) => q.eq("userId", clerkId))
+      .collect();
+    for (const note of bookNotes) {
+      await ctx.db.delete(note._id);
+    }
+
     const books = await ctx.db
       .query("books")
       .withIndex("by_user", (q) => q.eq("userId", clerkId))
