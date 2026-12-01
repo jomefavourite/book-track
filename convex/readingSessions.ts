@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import {
+  formatDateForStorage,
   parseDateFromStorage,
   distributePagesAcrossDays,
 } from "./dateUtils";
@@ -244,6 +245,198 @@ export const updateSession = mutation({
     }
 
     await ctx.db.patch(args.sessionId, updateData);
+  },
+});
+
+const MAX_BULK_DAYS = 400;
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+const toPageCount = (value: number | undefined) =>
+  value === undefined || !Number.isFinite(value)
+    ? undefined
+    : Math.max(0, Math.floor(value));
+
+/**
+ * Logs many days at once in one transaction — marking them read or missed,
+ * or clearing them back to unlogged (used by undo) — and saves the replanned
+ * page targets for the days still left to read alongside it.
+ * Only unlogged days are marked; `clear` only touches days in `clearFrom`.
+ */
+export const setDaysStatus = mutation({
+  args: {
+    bookId: v.id("books"),
+    action: v.union(v.literal("read"), v.literal("missed"), v.literal("clear")),
+    /** With `clear`: which state to clear days out of. */
+    clearFrom: v.optional(v.union(v.literal("read"), v.literal("missed"))),
+    days: v.array(
+      v.object({
+        date: v.string(),
+        plannedPages: v.number(),
+        actualPages: v.optional(v.number()),
+        stopPage: v.optional(v.number()),
+        chapterNumber: v.optional(v.union(v.number(), v.null())),
+        targetChapter: v.optional(v.union(v.number(), v.null())),
+      })
+    ),
+    /** Replanned targets for the days still left to read. */
+    replannedDays: v.optional(
+      v.array(
+        v.object({
+          date: v.string(),
+          plannedPages: v.number(),
+        })
+      )
+    ),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireClerkId(ctx);
+
+    const book = await ctx.db.get(args.bookId);
+    if (!book) {
+      throw new Error("Book not found");
+    }
+    if (book.userId !== userId) {
+      throw new Error("Unauthorized");
+    }
+    if (args.days.length > MAX_BULK_DAYS) {
+      throw new Error(`You can update at most ${MAX_BULK_DAYS} days at once.`);
+    }
+    if (args.action === "clear" && !args.clearFrom) {
+      throw new Error("Say which days to clear.");
+    }
+
+    const generation = book.resetGeneration ?? 0;
+    // Fixed-days books run `daysToRead` days from the start, which can reach
+    // past the stored end date.
+    let lastDate = book.endDate;
+    if (book.daysToRead && book.daysToRead > 0) {
+      const fixedEnd = parseDateFromStorage(book.startDate);
+      fixedEnd.setDate(fixedEnd.getDate() + book.daysToRead - 1);
+      const fixedEndKey = formatDateForStorage(fixedEnd);
+      if (fixedEndKey > lastDate) lastDate = fixedEndKey;
+    }
+    const isInBook = (date: string) =>
+      DATE_KEY_PATTERN.test(date) &&
+      date >= book.startDate &&
+      date <= lastDate;
+
+    const getCurrentSession = async (date: string) => {
+      const sessions = await ctx.db
+        .query("readingSessions")
+        .withIndex("by_book_and_date", (q) =>
+          q.eq("bookId", args.bookId).eq("date", date)
+        )
+        .collect();
+      // If a date somehow has duplicate rows, act on the newest one — that's
+      // the one the Days and Calendar views show (later rows win there).
+      return sessions
+        .filter((session) => (session.resetGeneration ?? 0) === generation)
+        .at(-1);
+    };
+
+    const changedDates = new Set<string>();
+    let skipped = 0;
+
+    for (const day of args.days) {
+      if (!isInBook(day.date) || changedDates.has(day.date)) {
+        skipped += 1;
+        continue;
+      }
+      const session = await getCurrentSession(day.date);
+
+      if (args.action === "clear") {
+        const isInState =
+          args.clearFrom === "read" ? session?.isRead : session?.isMissed;
+        if (!session || !isInState) {
+          skipped += 1;
+          continue;
+        }
+        await ctx.db.patch(
+          session._id,
+          args.clearFrom === "read"
+            ? {
+                isRead: false,
+                isMissed: false,
+                actualPages: undefined,
+                stopPage: undefined,
+                chapterNumber: null,
+                targetChapter: null,
+              }
+            : { isMissed: false }
+        );
+        changedDates.add(day.date);
+        continue;
+      }
+
+      if (session?.isRead || session?.isMissed) {
+        skipped += 1;
+        continue;
+      }
+      await assertLoggableDay(ctx, book, day.date);
+
+      const fields =
+        args.action === "read"
+          ? {
+              isRead: true,
+              isMissed: false,
+              actualPages: toPageCount(day.actualPages),
+              stopPage: toPageCount(day.stopPage),
+              // Only touch chapter fields the client sent, like updateSession.
+              ...(day.chapterNumber !== undefined
+                ? { chapterNumber: day.chapterNumber }
+                : {}),
+              ...(day.targetChapter !== undefined
+                ? { targetChapter: day.targetChapter }
+                : {}),
+            }
+          : {
+              isRead: false,
+              isMissed: true,
+              chapterNumber: null,
+              targetChapter: null,
+            };
+      if (session) {
+        await ctx.db.patch(session._id, fields);
+      } else {
+        await ctx.db.insert("readingSessions", {
+          bookId: args.bookId,
+          userId,
+          date: day.date,
+          plannedPages: Math.max(0, day.plannedPages),
+          createdAt: Date.now(),
+          resetGeneration: generation,
+          ...fields,
+        });
+      }
+      changedDates.add(day.date);
+    }
+
+    if (changedDates.size > 0) {
+      for (const day of args.replannedDays ?? []) {
+        if (!isInBook(day.date) || changedDates.has(day.date)) continue;
+        const plannedPages = Math.max(0, day.plannedPages);
+        const session = await getCurrentSession(day.date);
+        if (session) {
+          if (session.isRead || session.isMissed) continue;
+          if (session.plannedPages !== plannedPages) {
+            await ctx.db.patch(session._id, { plannedPages });
+          }
+        } else {
+          await ctx.db.insert("readingSessions", {
+            bookId: args.bookId,
+            userId,
+            date: day.date,
+            plannedPages,
+            isRead: false,
+            isMissed: false,
+            createdAt: Date.now(),
+            resetGeneration: generation,
+          });
+        }
+      }
+    }
+
+    return { updated: [...changedDates], skipped };
   },
 });
 

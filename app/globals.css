@@ -369,3 +369,18 @@ body {
     font-size: 16px;
   }
 }
+
+/* ---------------------------------------------------------------- */
+/* Bulk "mark missed" selection bar (components/BulkMissedSelection) */
+/* ---------------------------------------------------------------- */
+
+@keyframes bulk-bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
