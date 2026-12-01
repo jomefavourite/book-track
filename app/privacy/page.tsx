@@ -57,9 +57,9 @@ export default function PrivacyPage() {
           <strong>Community activity.</strong>{" "}Communities you create or join,
           your role in them, invite links you create, and anything you add as
           a community owner or admin (names, descriptions, logos, cover images,
-          social links, schedules and notes). If you request permission to
-          create communities, we store your name, email and the reason you
-          give.
+          social links, schedules and notes). When you create a community, we
+          store the reason you give so our team can review it, and we email
+          you when the review is done.
         </p>
         <p>
           <strong>Reminder settings.</strong>{" "}Whether reminders are on, the
@@ -155,6 +155,10 @@ export default function PrivacyPage() {
             Our public{" "}
             <LegalLink href="/live">Live Room</LegalLink>{" "}shows recent visits
             by page and country only, never by person.
+          </li>
+          <li>
+            <strong>Resend</strong>: sends our emails, such as community review
+            updates.
           </li>
           <li>
             <strong>Your browser&apos;s push service</strong>{" "}(for example

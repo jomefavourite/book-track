@@ -91,6 +91,18 @@
   * {
     border-color: var(--border);
   }
+
+  /* Tailwind v4 dropped the pointer cursor on buttons; restore it app-wide. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([data-disabled]),
+  [role="option"]:not([data-disabled]),
+  input[type="button"]:not(:disabled),
+  input[type="submit"]:not(:disabled),
+  input[type="reset"]:not(:disabled) {
+    cursor: pointer;
+  }
 }
 
 /* Community brand theming. Elements with `brand-theme` get per-mode brand

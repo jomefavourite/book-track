@@ -14,6 +14,7 @@ import {
   Loader2,
   MessageSquareText,
   Pencil,
+  Play,
   Search,
   Trash2,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/use-toast";
 import { parseDateFromStorage } from "@/lib/dateUtils";
+import { toUserMessage } from "@/lib/errorMessage";
 import {
   dayIconFor,
   labelsById as buildLabelsById,
@@ -88,6 +90,10 @@ export default function CommunityBookDetailPageClient() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [reflectionSearch, setReflectionSearch] = useState("");
+  const [activating, setActivating] = useState(false);
+  const [activeConflictName, setActiveConflictName] = useState<string | null>(
+    null
+  );
 
   const { data: community } = useQuery({
     ...convexQuery(api.communities.getCommunityBySlug, { slug }),
@@ -143,6 +149,44 @@ export default function CommunityBookDetailPageClient() {
   const deleteCommunityBook = useConvexMutation(
     api.communities.deleteCommunityBook
   );
+  const setBookStatus = useConvexMutation(
+    api.communities.setCommunityBookStatus
+  );
+
+  /** Opens tracking for members. Asks first if another book is already active. */
+  const handleSetActive = async (demoteCurrentActive = false) => {
+    if (activating) return;
+    setActivating(true);
+    try {
+      const result = await setBookStatus({
+        communityBookId,
+        status: "active",
+        demoteCurrentActive,
+      });
+      if (result?.status === "conflict") {
+        setActiveConflictName(result.currentActiveName);
+        return;
+      }
+      setActiveConflictName(null);
+      trackEvent("community_book_status_changed", {
+        status: "active",
+        source: "book_page",
+      });
+      toast({
+        title: "Book is now active",
+        description: "Members can start tracking it.",
+      });
+    } catch (caught) {
+      trackActionFailed("community_book_activate", caught);
+      toast({
+        title: "Could not set the book active",
+        description: toUserMessage(caught),
+        variant: "destructive",
+      });
+    } finally {
+      setActivating(false);
+    }
+  };
 
   const handleDeleteBook = async () => {
     setIsDeleting(true);
@@ -424,6 +468,42 @@ export default function CommunityBookDetailPageClient() {
                     <Link href={`/books/${myBookId}`}>Continue reading</Link>
                   </Button>
                 </div>
+              ) : (book.status ?? "upcoming") !== "active" && isManager ? (
+                <div
+                  className="mt-3 flex flex-col gap-3 rounded-md border p-4 sm:flex-row sm:items-center sm:justify-between"
+                  style={{
+                    backgroundColor: "var(--brand-soft)",
+                    borderColor: "var(--brand-border)",
+                  }}
+                >
+                  <div>
+                    <p className="text-sm font-medium text-foreground">
+                      {book.status === "completed"
+                        ? "This book is completed"
+                        : "Tracking isn't open yet"}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Set this book as the community&apos;s active read so
+                      members (and you) can start tracking it.
+                    </p>
+                  </div>
+                  <Button
+                    onClick={() => void handleSetActive()}
+                    disabled={activating}
+                    className="shrink-0"
+                    style={{
+                      backgroundColor: "var(--brand)",
+                      color: "var(--brand-foreground)",
+                    }}
+                  >
+                    {activating ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Play className="h-4 w-4" />
+                    )}
+                    {activating ? "Setting active..." : "Set as active"}
+                  </Button>
+                </div>
               ) : (book.status ?? "upcoming") !== "active" ? (
                 <div className="mt-3 rounded-md border border-border bg-muted/40 p-4">
                   <p className="text-sm font-medium text-foreground">
@@ -632,6 +712,34 @@ export default function CommunityBookDetailPageClient() {
         )}
       </main>
 
+      <Dialog
+        open={activeConflictName !== null}
+        onOpenChange={(open) => {
+          if (!open) setActiveConflictName(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Replace the current read?</DialogTitle>
+            <DialogDescription>
+              &quot;{activeConflictName}&quot; is the active book right now.
+              Making &quot;{book?.name}&quot; active will mark &quot;
+              {activeConflictName}&quot; as completed.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setActiveConflictName(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={activating}
+              onClick={() => void handleSetActive(true)}
+            >
+              Complete it and switch
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={showDeleteDialog}
         onOpenChange={setShowDeleteDialog}

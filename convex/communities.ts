@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -13,8 +13,18 @@ import {
 } from "./communityRules";
 import {
   canAccessCommunityBooks,
+  isCommunityApproved,
   validateCommunityBookInput,
 } from "./communityBookRules";
+import {
+  generateReviewToken,
+  MAX_PENDING_COMMUNITIES_PER_OWNER,
+} from "./communityReview";
+import {
+  communityNameError,
+  MAX_CREATION_REASON_LENGTH,
+  MIN_CREATION_REASON_LENGTH,
+} from "../lib/communityLimits";
 import {
   buildSessionsFromSchedule,
   getScheduleEntries,
@@ -85,29 +95,20 @@ function generateInviteToken() {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
 }
 
-async function getActiveCreatorGrant(
-  ctx: QueryCtx | MutationCtx,
-  clerkId: string
-) {
-  const grants = await ctx.db
-    .query("communityCreatorGrants")
-    .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
+async function countPendingOwnedCommunities(ctx: MutationCtx, clerkId: string) {
+  const memberships = await ctx.db
+    .query("communityMembers")
+    .withIndex("by_clerk", (q) => q.eq("clerkId", clerkId))
     .collect();
-  return grants.find((grant) => grant.revokedAt === undefined);
-}
-
-async function getCreatorRequest(ctx: QueryCtx | MutationCtx, clerkId: string) {
-  return await ctx.db
-    .query("communityCreatorRequests")
-    .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
-    .first();
-}
-
-async function hasCreatorAccess(ctx: QueryCtx | MutationCtx, clerkId: string) {
-  const grant = await getActiveCreatorGrant(ctx, clerkId);
-  if (grant) return true;
-  const request = await getCreatorRequest(ctx, clerkId);
-  return request?.status === "approved";
+  let pending = 0;
+  for (const membership of memberships) {
+    if (membership.role !== "owner" || membership.status !== "active") continue;
+    const community = await ctx.db.get(membership.communityId);
+    if (community?.reviewStatus === "pending" && community.isArchived !== true) {
+      pending += 1;
+    }
+  }
+  return pending;
 }
 
 async function makeUniqueCommunitySlug(ctx: MutationCtx, name: string) {
@@ -210,110 +211,10 @@ async function buildCommunityPreview(
     viewerRole,
     isMember: viewerRole !== undefined,
     isLocked: community.visibility === "private" && viewerRole === undefined,
+    reviewStatus: community.reviewStatus ?? ("approved" as const),
     createdAt: community.createdAt,
   };
 }
-
-export const getCreatorStatus = query({
-  args: {},
-  handler: async (ctx) => {
-    const { clerkId } = await requireIdentity(ctx);
-    const grant = await getActiveCreatorGrant(ctx, clerkId);
-    const request = await getCreatorRequest(ctx, clerkId);
-
-    return {
-      canCreate: grant !== undefined || request?.status === "approved",
-      requestStatus: request?.status,
-    };
-  },
-});
-
-export const requestCreatorAccess = mutation({
-  args: {
-    reason: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const { clerkId, name, email } = await requireIdentity(ctx);
-    const grant = await getActiveCreatorGrant(ctx, clerkId);
-    if (grant) {
-      return { status: "approved" as const };
-    }
-
-    const now = Date.now();
-    const existing = await ctx.db
-      .query("communityCreatorRequests")
-      .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
-      .first();
-
-    const reason = normalizeOptionalText(args.reason);
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        reason,
-        name,
-        email,
-        status: existing.status === "approved" ? "approved" : "pending",
-        updatedAt: now,
-      });
-      return {
-        status:
-          existing.status === "approved"
-            ? ("approved" as const)
-            : ("pending" as const),
-      };
-    }
-
-    await ctx.db.insert("communityCreatorRequests", {
-      clerkId,
-      name,
-      email,
-      reason,
-      status: "pending",
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    return { status: "pending" as const };
-  },
-});
-
-export const approveCreatorRequest = internalMutation({
-  args: {
-    clerkId: v.string(),
-    name: v.optional(v.string()),
-    email: v.optional(v.string()),
-  },
-  returns: v.object({
-    requestId: v.id("communityCreatorRequests"),
-    status: v.literal("approved"),
-  }),
-  handler: async (ctx, args) => {
-    const now = Date.now();
-    const existing = await ctx.db
-      .query("communityCreatorRequests")
-      .withIndex("by_clerk_id", (q) => q.eq("clerkId", args.clerkId))
-      .first();
-
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        status: "approved",
-        name: args.name ?? existing.name,
-        email: args.email ?? existing.email,
-        updatedAt: now,
-      });
-      return { requestId: existing._id, status: "approved" as const };
-    }
-
-    const requestId = await ctx.db.insert("communityCreatorRequests", {
-      clerkId: args.clerkId,
-      name: args.name,
-      email: args.email,
-      status: "approved",
-      createdAt: now,
-      updatedAt: now,
-    });
-    return { requestId, status: "approved" as const };
-  },
-});
 
 export const createCommunity = mutation({
   args: {
@@ -324,17 +225,38 @@ export const createCommunity = mutation({
     instagramUrl: v.optional(v.string()),
     tiktokUrl: v.optional(v.string()),
     websiteUrl: v.optional(v.string()),
+    /** Why they're starting the community; shown to the reviewer */
+    reason: v.string(),
   },
   handler: async (ctx, args) => {
     const { clerkId, name } = await requireIdentity(ctx);
-    const canCreate = await hasCreatorAccess(ctx, clerkId);
-    if (!canCreate) {
-      throw new Error("Community creator access is required");
-    }
 
     const communityName = args.name.trim();
-    if (communityName.length < 2) {
-      throw new Error("Community name is required");
+    const nameError = communityNameError(communityName);
+    if (nameError) {
+      throw new Error(nameError);
+    }
+
+    const reason = args.reason.trim();
+    if (reason.length < MIN_CREATION_REASON_LENGTH) {
+      throw new Error(
+        `Tell us a little more about why you're starting this community (at least ${MIN_CREATION_REASON_LENGTH} characters).`
+      );
+    }
+    if (reason.length > MAX_CREATION_REASON_LENGTH) {
+      throw new Error(
+        `Keep the reason under ${MAX_CREATION_REASON_LENGTH} characters.`
+      );
+    }
+
+    // Every new community waits for review, whoever creates it.
+    if (
+      (await countPendingOwnedCommunities(ctx, clerkId)) >=
+      MAX_PENDING_COMMUNITIES_PER_OWNER
+    ) {
+      throw new Error(
+        "You already have communities waiting for review. You can create more once those are reviewed."
+      );
     }
 
     const now = Date.now();
@@ -351,6 +273,9 @@ export const createCommunity = mutation({
       tiktokUrl: normalizeUrl(args.tiktokUrl),
       websiteUrl: normalizeUrl(args.websiteUrl),
       isArchived: false,
+      reviewStatus: "pending",
+      creationReason: reason,
+      reviewToken: generateReviewToken(),
       createdAt: now,
       updatedAt: now,
     });
@@ -367,8 +292,17 @@ export const createCommunity = mutation({
     // Every community starts with a working day-label vocabulary it can rename.
     await ensureDefaultLabels(ctx, communityId);
 
+    await ctx.scheduler.runAfter(
+      0,
+      internal.communityReview.notifyReviewerOfNewCommunity,
+      { communityId }
+    );
+
     const community = await ctx.db.get(communityId);
-    return community;
+    // Never return the whole doc: it holds the review token.
+    return community
+      ? { slug: community.slug, reviewStatus: community.reviewStatus }
+      : null;
   },
 });
 
@@ -382,7 +316,9 @@ export const discoverCommunities = query({
       .order("desc")
       .collect();
     const activeCommunities = communities.filter(
-      (community) => community.isArchived !== true
+      (community) =>
+        community.isArchived !== true &&
+        isCommunityApproved(community.reviewStatus)
     );
 
     return await Promise.all(
@@ -466,6 +402,10 @@ export const getCommunityBySlug = query({
     }
 
     const viewerRole = await getViewerRole(ctx, community._id, viewerClerkId);
+    // Communities awaiting review (or declined) don't exist for anyone but their members.
+    if (!isCommunityApproved(community.reviewStatus) && viewerRole === undefined) {
+      return null;
+    }
     const memberCount = await getMemberCount(ctx, community._id);
     const preview = await buildCommunityPreview(
       ctx,
@@ -484,6 +424,7 @@ export const getCommunityBySlug = query({
     return {
       ...preview,
       access: viewerRole ? ("member" as const) : ("public" as const),
+      reviewNote: canManageCommunity(viewerRole) ? community.reviewNote : undefined,
       updatedAt: community.updatedAt,
     };
   },
@@ -569,7 +510,11 @@ export const updateCommunity = mutation({
 
     if (args.name !== undefined) {
       const name = args.name.trim();
-      if (name.length < 2) throw new Error("Community name is required");
+      // Only check renames, so communities named before the minimum existed can still save.
+      if (name !== community.name) {
+        const nameError = communityNameError(name);
+        if (nameError) throw new Error(nameError);
+      }
       updates.name = name;
     }
     if (args.description !== undefined) {
@@ -1008,6 +953,7 @@ export const getCommunityBooks = query({
       !canAccessCommunityBooks({
         visibility: community.visibility,
         isMember: viewerRole !== undefined,
+        reviewStatus: community.reviewStatus,
       })
     ) {
       throw new Error("Unauthorized");
@@ -1058,6 +1004,7 @@ export const getCommunityBook = query({
       !canAccessCommunityBooks({
         visibility: community.visibility,
         isMember: viewerRole !== undefined,
+        reviewStatus: community.reviewStatus,
       })
     ) {
       throw new Error("Unauthorized");
@@ -1215,7 +1162,12 @@ export const getInvitePreview = query({
     const isExpired = invite.expiresAt !== undefined && invite.expiresAt < now;
     const isUsedUp =
       invite.maxUses !== undefined && invite.usedCount >= invite.maxUses;
-    const isActive = invite.disabledAt === undefined && !isExpired && !isUsedUp;
+    const isAwaitingReview = !isCommunityApproved(community.reviewStatus);
+    const isActive =
+      invite.disabledAt === undefined &&
+      !isExpired &&
+      !isUsedUp &&
+      !isAwaitingReview;
 
     return {
       community: await buildCommunityPreview(
@@ -1227,6 +1179,7 @@ export const getInvitePreview = query({
       isActive,
       isExpired,
       isUsedUp,
+      isAwaitingReview,
     };
   },
 });
@@ -1248,6 +1201,11 @@ export const acceptInvite = mutation({
     const community = await ctx.db.get(invite.communityId);
     if (!community || community.isArchived === true) {
       throw new Error("Community not found");
+    }
+    if (!isCommunityApproved(community.reviewStatus)) {
+      throw new Error(
+        "This community is still being reviewed. Try the invite again once it's approved."
+      );
     }
 
     const now = Date.now();

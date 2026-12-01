@@ -14,7 +14,12 @@ import {
 import { api } from "@/convex/_generated/api";
 import Navigation from "@/components/Navigation";
 import { CommunityCardSkeletonGrid } from "@/components/CommunityCardSkeleton";
+import {
+  CommunityReviewBadge,
+  type CommunityReviewStatus,
+} from "@/components/CommunityReviewNotice";
 import { getBrandCssVars } from "@/lib/brandColor";
+import { trackEvent } from "@/lib/analytics";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
@@ -31,6 +36,7 @@ type CommunityPreview = {
   viewerRole?: "owner" | "admin" | "moderator" | "member";
   isMember: boolean;
   isLocked: boolean;
+  reviewStatus?: CommunityReviewStatus;
   brandColor?: string;
   logoUrl?: string | null;
   // Only present on getMyCommunities results.
@@ -105,9 +111,12 @@ function CommunityCard({ community }: { community: CommunityPreview }) {
         <div className="flex items-center gap-3">
           <CommunityLogo community={community} />
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-base font-semibold text-foreground sm:text-lg">
-              {community.name}
-            </h3>
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className="truncate text-base font-semibold text-foreground sm:text-lg">
+                {community.name}
+              </h3>
+              <CommunityReviewBadge reviewStatus={community.reviewStatus} />
+            </div>
             <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
               {community.visibility === "private" ? (
                 <Lock className="h-3 w-3 shrink-0" />
@@ -177,11 +186,6 @@ function CommunityCard({ community }: { community: CommunityPreview }) {
 export default function CommunitiesPageClient() {
   const { user, isLoaded } = useUser();
 
-  const { data: creatorStatus } = useQuery({
-    ...convexQuery(api.communities.getCreatorStatus, {}),
-    enabled: !!user?.id,
-  });
-
   const { data: myCommunities, isPending: myPending } = useQuery({
     ...convexQuery(api.communities.getMyCommunities, {}),
     enabled: !!user?.id,
@@ -215,25 +219,20 @@ export default function CommunitiesPageClient() {
               their activity stays locked unless you are a member.
             </p>
           </div>
-          {user && creatorStatus?.canCreate ? (
-            <Button asChild>
-              <Link href="/communities/new">
-                <Plus className="h-4 w-4" />
-                Create Community
-              </Link>
-            </Button>
-          ) : user && creatorStatus?.requestStatus === "pending" ? (
-            <Button asChild variant="outline">
-              <Link href="/communities/new">Request pending</Link>
-            </Button>
-          ) : (
-            <Button asChild variant="outline">
-              <Link href="/communities/new">
-                <Plus className="h-4 w-4" />
-                Request to create a community
-              </Link>
-            </Button>
-          )}
+          <Button asChild className="shrink-0">
+            <Link
+              href="/communities/new"
+              onClick={() =>
+                trackEvent("community_create_clicked", {
+                  source: "communities_page",
+                  signed_in: Boolean(user),
+                })
+              }
+            >
+              <Plus className="h-4 w-4" />
+              Create Community
+            </Link>
+          </Button>
         </div>
 
         <section className="space-y-8">

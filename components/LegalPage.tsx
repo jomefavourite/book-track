@@ -3,7 +3,7 @@ import Navigation from "@/components/Navigation";
 import Footer from "@/components/Footer";
 
 export const LEGAL_CONTACT_EMAIL = "hello@booktrackr.app";
-export const LEGAL_LAST_UPDATED = "19 October 2026";
+export const LEGAL_LAST_UPDATED = "30 November 2026";
 
 type LegalPageProps = {
   title: string;

@@ -25,6 +25,7 @@ type InvitePreview = {
   };
   roleToGrant: "admin" | "moderator" | "member";
   isActive: boolean;
+  isAwaitingReview?: boolean;
   isExpired: boolean;
   isUsedUp: boolean;
 };
@@ -78,6 +79,17 @@ export default function JoinCommunityPageClient() {
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
               This invite may have been removed or typed incorrectly.
+            </p>
+          </Card>
+        ) : preview.isAwaitingReview ? (
+          <Card className="w-full p-6 text-center sm:p-10">
+            <h1 className="text-2xl font-bold text-foreground">
+              {preview.community.name} isn&apos;t open yet
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              This community is still being reviewed by the BookTrackr team.
+              Your invite will work once it&apos;s approved, so try this link
+              again soon.
             </p>
           </Card>
         ) : !preview.isActive ? (

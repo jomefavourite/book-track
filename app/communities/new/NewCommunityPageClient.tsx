@@ -4,16 +4,24 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SignInButton, useUser } from "@clerk/nextjs";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { convexQuery, useConvexMutation } from "@convex-dev/react-query";
-import { ArrowLeft, Lock, Search } from "lucide-react";
+import { ArrowLeft, Clock, Lock, Search } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { trackActionFailed, trackEvent } from "@/lib/analytics";
+import { toUserMessage } from "@/lib/errorMessage";
+import {
+  communityNameError,
+  MAX_CREATION_REASON_LENGTH as MAX_REASON_LENGTH,
+  MIN_COMMUNITY_NAME_LENGTH,
+  MIN_CREATION_REASON_LENGTH as MIN_REASON_LENGTH,
+} from "@/lib/communityLimits";
 import Navigation from "@/components/Navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormPageSkeleton } from "@/components/CommunityCardSkeleton";
 import { Input } from "@/components/ui/input";
+
 
 export default function NewCommunityPageClient() {
   const router = useRouter();
@@ -29,16 +37,12 @@ export default function NewCommunityPageClient() {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isRequesting, setIsRequesting] = useState(false);
+  const reasonLength = reason.trim().length;
+  const reasonTooShort = reasonLength < MIN_REASON_LENGTH;
 
-  const { data: creatorStatus, isPending: statusPending } = useQuery({
-    ...convexQuery(api.communities.getCreatorStatus, {}),
-    enabled: !!user?.id,
-  });
-
-  const { mutateAsync: createCommunity, isPending: createPending } = useMutation({
+  const { mutateAsync: createCommunity } = useMutation({
     mutationFn: useConvexMutation(api.communities.createCommunity),
-    onSuccess: (community: { slug: string } | null) => {
+    onSuccess: (community: { slug: string; reviewStatus?: string } | null) => {
       if (!community) return;
       queryClient.invalidateQueries({
         queryKey: convexQuery(api.communities.getMyCommunities, {}).queryKey,
@@ -50,24 +54,25 @@ export default function NewCommunityPageClient() {
     },
   });
 
-  const { mutateAsync: requestAccess, isPending: requestPending } = useMutation({
-    mutationFn: useConvexMutation(api.communities.requestCreatorAccess),
-    onSuccess: () => {
-      setReason("");
-      queryClient.invalidateQueries({
-        queryKey: convexQuery(api.communities.getCreatorStatus, {}).queryKey,
-      });
-    },
-  });
-
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (isSubmitting) return;
+    const nameError = communityNameError(name);
+    if (nameError) {
+      setError(nameError);
+      return;
+    }
+    if (reasonTooShort) {
+      setError(
+        `Tell us a little more about why you're starting this community (at least ${MIN_REASON_LENGTH} characters).`
+      );
+      return;
+    }
     setIsSubmitting(true);
     setError(null);
 
     try {
-      await createCommunity({
+      const created = await createCommunity({
         name,
         description,
         visibility,
@@ -75,9 +80,11 @@ export default function NewCommunityPageClient() {
         instagramUrl,
         tiktokUrl,
         websiteUrl,
+        reason,
       });
       trackEvent("community_created", {
         visibility,
+        review_status: created?.reviewStatus ?? "pending",
         has_social_links: Boolean(
           instagramUrl.trim() || tiktokUrl.trim() || websiteUrl.trim()
         ),
@@ -85,7 +92,7 @@ export default function NewCommunityPageClient() {
     } catch (caught) {
       trackActionFailed("community_create", caught);
       setIsSubmitting(false);
-      setError(caught instanceof Error ? caught.message : "Unable to create community.");
+      setError(toUserMessage(caught, "We couldn't create your community. Please try again."));
     }
   };
 
@@ -105,8 +112,7 @@ export default function NewCommunityPageClient() {
             Create Community
           </h1>
           <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-            Request creator access or set up a focused reading community once
-            approved.
+            Set up a focused reading community for your readers.
           </p>
         </div>
 
@@ -118,82 +124,77 @@ export default function NewCommunityPageClient() {
               Sign in required
             </h2>
             <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-              You need to sign in before creating or requesting access to create
-              communities.
+              You need to sign in before creating a community.
             </p>
             <SignInButton mode="modal">
               <Button className="mt-5">Sign In</Button>
             </SignInButton>
           </Card>
-        ) : statusPending ? (
-          <FormPageSkeleton fields={4} />
-        ) : !creatorStatus?.canCreate &&
-          creatorStatus?.requestStatus === "pending" ? (
-          <Card className="p-6 text-center sm:p-10">
-            <h2 className="text-xl font-semibold text-foreground">
-              Request pending
-            </h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-              Your community creator request is pending approval. You will be
-              able to create a community here after it is approved.
-            </p>
-            <Button asChild className="mt-5">
-              <Link href="/communities">Back to Communities</Link>
-            </Button>
-          </Card>
-        ) : !creatorStatus?.canCreate ? (
-          <Card className="p-6">
-            <h2 className="text-xl font-semibold text-foreground">
-              Community creation
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Creation is gated so communities stay intentional. Tell us what
-              kind of community you want to create and who it is for.
-            </p>
-            <form
-              className="mt-5 space-y-4"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                if (isRequesting) return;
-                setIsRequesting(true);
-                try {
-                  await requestAccess({ reason });
-                  trackEvent("community_creator_requested");
-                } finally {
-                  setIsRequesting(false);
-                }
-              }}
-            >
-              <textarea
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                placeholder="Tell us what kind of community you want to create and who it is for."
-                className="min-h-32 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              />
-              <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-                <Button type="button" variant="outline" asChild>
-                  <Link href="/communities">Cancel</Link>
-                </Button>
-                <Button type="submit" disabled={isRequesting}>
-                  {isRequesting ? "Sending..." : "Request access"}
-                </Button>
-              </div>
-            </form>
-          </Card>
         ) : (
+          <>
+          <div
+            role="note"
+            className="mb-4 flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
+          >
+            <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="space-y-1">
+              <p className="font-semibold text-foreground">
+                New communities are reviewed before they go live
+              </p>
+              <p className="text-muted-foreground">
+                You can set everything up right away: books, schedule and
+                branding. Until it&apos;s approved, only you can see it and
+                invite links won&apos;t work yet. We&apos;ll email you once
+                it&apos;s reviewed, usually within a couple of days.
+              </p>
+            </div>
+          </div>
           <Card className="p-5 sm:p-6">
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="space-y-2 sm:col-span-2">
                   <span className="text-sm font-medium text-foreground">
-                    Community name
+                    Community name <span className="text-destructive">(required)</span>
                   </span>
                   <Input
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                     placeholder="Saturday Readers Club"
                     required
+                    minLength={MIN_COMMUNITY_NAME_LENGTH}
+                    aria-describedby="name-hint"
                   />
+                  <span id="name-hint" className="block text-xs text-muted-foreground">
+                    At least {MIN_COMMUNITY_NAME_LENGTH} characters.
+                  </span>
+                </label>
+
+                <label className="space-y-2 sm:col-span-2">
+                  <span className="text-sm font-medium text-foreground">
+                    Why are you creating this community? <span className="text-destructive">(required)</span>
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    Who is it for and what will you read together? Only the
+                    BookTrackr team sees this.
+                  </span>
+                  <textarea
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    placeholder="e.g. A book club for nurses in Lagos. We read one non-fiction book a month and meet on Saturdays."
+                    required
+                    minLength={MIN_REASON_LENGTH}
+                    maxLength={MAX_REASON_LENGTH}
+                    aria-describedby="reason-count"
+                    className="min-h-28 w-full rounded-md border border-input bg-background px-3 py-2 text-base text-foreground ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:text-sm"
+                  />
+                  <span
+                    id="reason-count"
+                    className="block text-right text-xs text-muted-foreground"
+                  >
+                    {reasonTooShort
+                      ? `${MIN_REASON_LENGTH - reasonLength} more characters needed`
+                      : `${reasonLength}/${MAX_REASON_LENGTH}`}
+                  </span>
                 </label>
 
                 <label className="space-y-2 sm:col-span-2">
@@ -318,11 +319,12 @@ export default function NewCommunityPageClient() {
                   <Link href="/communities">Cancel</Link>
                 </Button>
                 <Button type="submit" disabled={isSubmitting}>
-                  {isSubmitting ? "Creating..." : "Create Community"}
+                  {isSubmitting ? "Submitting..." : "Create and submit for review"}
                 </Button>
               </div>
             </form>
           </Card>
+          </>
         )}
       </main>
     </>

@@ -28,6 +28,10 @@ import { api } from "@/convex/_generated/api";
 import { trackEvent } from "@/lib/analytics";
 import type { Id } from "@/convex/_generated/dataModel";
 import Navigation from "@/components/Navigation";
+import {
+  CommunityReviewNotice,
+  type CommunityReviewStatus,
+} from "@/components/CommunityReviewNotice";
 import CommunityThemeProvider from "@/components/CommunityThemeProvider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -76,6 +80,8 @@ type CommunityDetail = {
   viewerRole?: "owner" | "admin" | "moderator" | "member";
   isLocked: boolean;
   access: "locked" | "public" | "member";
+  reviewStatus?: CommunityReviewStatus;
+  reviewNote?: string;
 };
 
 type CommunityBook = {
@@ -263,6 +269,10 @@ export default function CommunityDetailPageClient() {
           </Card>
         ) : (
           <div className="space-y-5 sm:space-y-6">
+            <CommunityReviewNotice
+              reviewStatus={detail.reviewStatus}
+              reviewNote={detail.reviewNote}
+            />
             {/* Hero */}
             <section
               className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm"

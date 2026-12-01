@@ -109,6 +109,7 @@ async function assertCanReadCommunity(
     !canAccessCommunityBooks({
       visibility: community.visibility,
       isMember: viewerRole !== undefined,
+      reviewStatus: community.reviewStatus,
     })
   ) {
     throw new Error("Unauthorized");
