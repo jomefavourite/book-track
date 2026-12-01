@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import { format, addDays } from "date-fns";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { convexQuery, useConvexMutation } from "@convex-dev/react-query";
@@ -55,6 +55,12 @@ import {
   schedulePlannedPages,
 } from "@/lib/scheduleDayType";
 import type { CatchUpSchedule } from "@/lib/catchUpPlanning";
+import {
+  BulkDayActionBar,
+  BulkDayToolbar,
+  BulkSelectOverlay,
+  useBulkDaySelection,
+} from "./BulkDaySelection";
 
 interface DaysViewProps {
   bookId: Id<"books">;
@@ -485,6 +491,48 @@ export default function DaysView({
     useCommunitySchedule,
     communityChapterTargets,
   ]);
+
+  const orderedDateKeys = useMemo(
+    () => days.map((day) => day.dateKey),
+    [days]
+  );
+  const getDayBehavior = useCallback(
+    (dateKey: string) =>
+      (dayLabelByDate.get(dateKey) ?? DEFAULT_DAY_LABEL).behavior,
+    [dayLabelByDate]
+  );
+  const bulkDays = useBulkDaySelection({
+    bookId,
+    totalPages: book.totalPages,
+    resetGeneration: book.resetGeneration,
+    sessionsMap,
+    orderedDateKeys,
+    getBehavior: getDayBehavior,
+    getPlannedPages: (dateKey) =>
+      chapterOnlyMode
+        ? 0
+        : adaptivePageDistribution.get(dateKey) ?? pagesPerDay,
+    trackPages: !chapterOnlyMode,
+    getChapterFields: chapterMode
+      ? (dateKey) => ({
+          chapterNumber: defaultChapterForDate(dateKey),
+          ...(chapterOnlyMode
+            ? {
+                targetChapter: getTargetChapterForDate(
+                  dateKey,
+                  chapterSuggestions,
+                  chapterDistribution
+                ),
+              }
+            : {}),
+        })
+      : undefined,
+    canEdit,
+    replanPages: !chapterOnlyMode && !communityBookId,
+    view: "days",
+    progressStyle: book.progressStyle ?? "pages",
+    isCommunityBook: Boolean(communityBookId),
+  });
 
   const chapterSuggestions = useMemo(
     () =>
@@ -1199,7 +1247,13 @@ export default function DaysView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        <BulkDayToolbar selection={bulkDays} className="mb-4" />
+
+        <div
+          className={`grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 ${
+            bulkDays.isDragging ? "select-none" : ""
+          }`}
+        >
           {days.map(({ dayNumber, date, dateKey }) => {
             const session = sessionsMap.get(dateKey);
             const plannedPages =
@@ -1283,7 +1337,11 @@ export default function DaysView({
                       {format(date, "MMM d, yyyy")}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div
+                    className={`flex items-center gap-1 ${
+                      bulkDays.active ? "invisible" : ""
+                    }`}
+                  >
                     {/* Read Checkbox - only show if not missed and not a non-reading scheduled day */}
                     {!isMissed && !isNonReadingDay && (
                       <button
@@ -1643,6 +1701,11 @@ export default function DaysView({
                     Missed
                   </div>
                 )}
+                <BulkSelectOverlay
+                  selection={bulkDays}
+                  dateKey={dateKey}
+                  label={`Day ${dayNumber}, ${format(date, "EEEE, MMMM d")}`}
+                />
                 <ReadingTimer
                   open={openTimerDateKey === dateKey}
                   onOpenChange={(open) =>
@@ -1674,6 +1737,8 @@ export default function DaysView({
           })}
         </div>
       </div>
+
+      <BulkDayActionBar selection={bulkDays} />
 
       {staleSessions.length > 0 && (
         <div className="rounded-lg border border-border bg-card p-4">

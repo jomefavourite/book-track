@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
   format,
   startOfMonth,
@@ -79,6 +79,12 @@ import {
   type ResolvedDayLabel,
 } from "@/lib/scheduleDayType";
 import type { CatchUpSchedule } from "@/lib/catchUpPlanning";
+import {
+  BulkDayActionBar,
+  BulkDayToolbar,
+  BulkSelectOverlay,
+  useBulkDaySelection,
+} from "./BulkDaySelection";
 import { trackEvent } from "@/lib/analytics";
 
 interface CalendarViewProps {
@@ -668,6 +674,63 @@ export default function CalendarView({
     readingPeriodDays,
     sessionsMap,
   ]);
+
+  const orderedDateKeys = useMemo(
+    () => readingPeriodDays.map(formatDateForStorage),
+    [readingPeriodDays]
+  );
+  const getDayBehavior = useCallback(
+    (dateKey: string) =>
+      (dayLabelByDate.get(dateKey) ?? DEFAULT_DAY_LABEL).behavior,
+    [dayLabelByDate]
+  );
+  const bulkDays = useBulkDaySelection({
+    bookId,
+    totalPages: book.totalPages,
+    resetGeneration: book.resetGeneration,
+    sessionsMap,
+    orderedDateKeys,
+    getBehavior: getDayBehavior,
+    getPlannedPages: (dateKey) =>
+      chapterOnlyMode
+        ? 0
+        : adaptivePageDistribution.get(dateKey) ??
+          pageDistribution.get(dateKey) ??
+          0,
+    trackPages: !chapterOnlyMode,
+    getChapterFields: chapterMode
+      ? (dateKey) => ({
+          chapterNumber: defaultChapterForDate(dateKey),
+          ...(chapterOnlyMode
+            ? {
+                targetChapter: getTargetChapterForDate(
+                  dateKey,
+                  chapterSuggestions,
+                  chapterDistribution
+                ),
+              }
+            : {}),
+        })
+      : undefined,
+    canEdit,
+    replanPages: !chapterOnlyMode && !communityBookId,
+    view: "calendar",
+    progressStyle: book.progressStyle ?? "pages",
+    isCommunityBook: Boolean(communityBookId),
+    // Open on a month that actually has days to pick.
+    onEnter: (eligibleKeys) => {
+      const monthPrefix = format(currentMonth, "yyyy-MM");
+      if (eligibleKeys.some((dateKey) => dateKey.startsWith(monthPrefix))) {
+        return;
+      }
+      // Prefer the most recent day up to today, else the next one ahead.
+      const todayKey = formatDateForStorage(new Date());
+      const target =
+        eligibleKeys.filter((dateKey) => dateKey <= todayKey).at(-1) ??
+        eligibleKeys[0];
+      if (target) setCurrentMonth(startOfMonth(parseDateFromStorage(target)));
+    },
+  });
 
   const chapterSuggestions = useMemo(
     () =>
@@ -1589,6 +1652,8 @@ export default function CalendarView({
           </div>
         </div>
 
+        <BulkDayToolbar selection={bulkDays} className="mb-3 sm:mb-4" />
+
         <div className="mb-3 sm:mb-4 flex items-center justify-between">
           <Button
             variant="ghost"
@@ -1615,7 +1680,11 @@ export default function CalendarView({
           </Button>
         </div>
 
-        <div className="grid grid-cols-7 gap-0.5 sm:gap-2">
+        <div
+          className={`grid grid-cols-7 gap-0.5 sm:gap-2 ${
+            bulkDays.isDragging ? "select-none" : ""
+          }`}
+        >
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
             <div
               key={day}
@@ -1814,7 +1883,11 @@ export default function CalendarView({
                       )}
                     </div>
                     {/* Quick mark buttons, only when the cell has room */}
-                    <div className="hidden shrink-0 gap-1 @[7rem]:flex">
+                    <div
+                      className={`hidden shrink-0 gap-1 @[7rem]:flex ${
+                        bulkDays.active ? "invisible" : ""
+                      }`}
+                    >
                       {/* Read - only show if not missed and not a non-reading scheduled day */}
                       {!isMissed && !isNonReadingDay && (
                         <button
@@ -1998,11 +2071,20 @@ export default function CalendarView({
                     )}
                   </div>
                 </div>
+                <BulkSelectOverlay
+                  selection={bulkDays}
+                  dateKey={dateKey}
+                  label={format(day, "EEEE, MMMM d")}
+                  dayNumber={day.getDate()}
+                  isToday={isToday}
+                />
               </div>
             );
           })}
         </div>
       </Card>
+
+      <BulkDayActionBar selection={bulkDays} />
 
       {/* Day detail dialog: bottom sheet on phones, centered on larger screens */}
       <Dialog
