@@ -1,6 +1,8 @@
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { mutation, query } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
 import {
   parseDateFromStorage,
   formatDateForStorage,
@@ -13,7 +15,7 @@ import {
   getEffectivePagesReadForStats,
   isChapterOnlyBook,
 } from "./bookProgress";
-import { sanitizeTags } from "../lib/bookTags";
+import { normalizeTagKey, sanitizeTags } from "../lib/bookTags";
 import { registerUserTags } from "./userTags";
 import { getClerkId, requireClerkId } from "./authHelpers";
 
@@ -1069,5 +1071,176 @@ export const getProfileStats = query({
         ? Math.round(progressSum / allBooks.length)
         : 0,
     };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Paginated book lists for Discover (/public) and the profile Books tab.
+// Each page reads one slice of the index and only loads reading sessions for
+// the books on that slice, so the first screen renders without scanning every
+// book. Filters run on the slice, so a page can come back shorter than asked
+// (or empty) while `isDone` is still false — the client keeps loading.
+// ---------------------------------------------------------------------------
+
+async function withPublicProgress(
+  ctx: QueryCtx,
+  book: Doc<"books">,
+  creatorSlug: string | undefined
+) {
+  const sessions = await ctx.db
+    .query("readingSessions")
+    .withIndex("by_book", (q) => q.eq("bookId", book._id))
+    .collect();
+  return {
+    ...book,
+    progress: getBookProgressPercent(book, sessions),
+    creatorSlug,
+    creatorName: book.showCreatorName ? book.creatorName : undefined,
+    creatorEmail: book.showCreatorEmail ? book.creatorEmail : undefined,
+  };
+}
+
+const publicStatusValidator = v.union(
+  v.literal("reading"),
+  v.literal("finished"),
+  v.literal("not-started")
+);
+
+function statusOfProgress(progress: number) {
+  if (progress >= 100) return "finished" as const;
+  if (progress > 0) return "reading" as const;
+  return "not-started" as const;
+}
+
+export const getPublicBooksPage = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    status: v.optional(publicStatusValidator),
+    search: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const result = await ctx.db
+      .query("books")
+      .withIndex("by_public", (q) => q.eq("isPublic", true))
+      .order("desc")
+      .paginate(args.paginationOpts);
+
+    // Match only what the card shows: a hidden creator name isn't searchable.
+    const search = args.search?.trim().toLowerCase();
+    const matching = search
+      ? result.page.filter((book) =>
+          [
+            book.name,
+            book.author,
+            book.showCreatorName ? book.creatorName : undefined,
+            ...(book.tags ?? []),
+          ].some((value) => value?.toLowerCase().includes(search))
+        )
+      : result.page;
+
+    const ownerSlugs = await getOwnerSlugs(
+      ctx,
+      matching.map((book) => book.userId)
+    );
+    const withProgress = await Promise.all(
+      matching.map((book) =>
+        withPublicProgress(ctx, book, ownerSlugs.get(book.userId))
+      )
+    );
+
+    return {
+      ...result,
+      page: args.status
+        ? withProgress.filter(
+            (book) => statusOfProgress(book.progress) === args.status
+          )
+        : withProgress,
+    };
+  },
+});
+
+/** Owner sees every book (archived too); visitors see public books only. */
+async function getProfileViewer(ctx: QueryCtx, profileUserId: string) {
+  const viewerId = await getClerkId(ctx);
+  return viewerId != null && viewerId === profileUserId;
+}
+
+export const getProfileBooksPage = query({
+  args: {
+    profileUserId: v.string(),
+    paginationOpts: paginationOptsValidator,
+    /** Normalized tag key (see normalizeTagKey) */
+    tag: v.optional(v.string()),
+    /** "yyyy-MM": books whose reading range overlaps this month */
+    month: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const isOwner = await getProfileViewer(ctx, args.profileUserId);
+    const result = await ctx.db
+      .query("books")
+      .withIndex("by_user", (q) => q.eq("userId", args.profileUserId))
+      .order("desc")
+      .paginate(args.paginationOpts);
+
+    const matching = result.page.filter((book) => {
+      if (!isOwner && !book.isPublic) return false;
+      if (
+        args.tag &&
+        !(book.tags ?? []).some((tag) => normalizeTagKey(tag) === args.tag)
+      ) {
+        return false;
+      }
+      if (args.month) {
+        // Stored dates are "yyyy-MM-dd", so the month prefix compares as text.
+        const start = book.startDate.slice(0, 7);
+        const end = book.endDate.slice(0, 7);
+        if (!(start <= args.month && args.month <= end)) return false;
+      }
+      return true;
+    });
+
+    const ownerSlug = (await getOwnerSlugs(ctx, [args.profileUserId])).get(
+      args.profileUserId
+    );
+    const page = await Promise.all(
+      matching.map((book) => withPublicProgress(ctx, book, ownerSlug))
+    );
+    return { ...result, page };
+  },
+});
+
+/**
+ * Small per-book rows (no descriptions or settings) for the profile Overview:
+ * currently reading, topic groups, the month filter range and the tab count.
+ */
+export const getProfileBooksSummary = query({
+  args: { profileUserId: v.string() },
+  handler: async (ctx, args) => {
+    const isOwner = await getProfileViewer(ctx, args.profileUserId);
+    const allBooks = await ctx.db
+      .query("books")
+      .withIndex("by_user", (q) => q.eq("userId", args.profileUserId))
+      .order("desc")
+      .collect();
+    const books = isOwner ? allBooks : allBooks.filter((book) => book.isPublic);
+
+    return await Promise.all(
+      books.map(async (book) => {
+        const sessions = await ctx.db
+          .query("readingSessions")
+          .withIndex("by_book", (q) => q.eq("bookId", book._id))
+          .collect();
+        return {
+          _id: book._id,
+          name: book.name,
+          author: book.author,
+          tags: book.tags,
+          startDate: book.startDate,
+          endDate: book.endDate,
+          isArchived: book.isArchived,
+          progress: getBookProgressPercent(book, sessions),
+        };
+      })
+    );
   },
 });

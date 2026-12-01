@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { usePaginatedQuery } from "convex/react";
 import { convexQuery } from "@convex-dev/react-query";
 import { api } from "@/convex/_generated/api";
 import { SignInButton, useUser } from "@clerk/nextjs";
@@ -11,16 +12,13 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import BookCardSkeleton from "@/components/BookCardSkeleton";
 import PublicBookCard from "@/components/PublicBookCard";
+import LoadMoreOnScroll from "@/components/LoadMoreOnScroll";
 import Navigation from "@/components/Navigation";
 import { cn } from "@/lib/utils";
 
 type StatusFilter = "all" | "reading" | "finished" | "not-started";
 
-function statusOf(progress: number): Exclude<StatusFilter, "all"> {
-  if (progress >= 100) return "finished";
-  if (progress > 0) return "reading";
-  return "not-started";
-}
+const PAGE_SIZE = 12;
 
 function StatItem({ value, label }: { value: string; label: string }) {
   return (
@@ -37,11 +35,6 @@ function StatItem({ value, label }: { value: string; label: string }) {
 
 export default function PublicBooksPage() {
   const { isSignedIn } = useUser();
-  const { data: books, isPending } = useQuery({
-    ...convexQuery(api.books.getPublicBooks, {}),
-    enabled: true,
-  });
-
   const { data: stats, isPending: statsPending } = useQuery({
     ...convexQuery(api.books.getPublicBooksStats, {}),
     enabled: true,
@@ -50,26 +43,47 @@ export default function PublicBooksPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
 
-  const allBooks = useMemo(() => books ?? [], [books]);
+  // Wait for a pause in typing before searching, so each keystroke doesn't
+  // restart the paginated query from the first page.
+  const [searchTerm, setSearchTerm] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchTerm(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-  const counts = useMemo(() => {
-    const result = { all: allBooks.length, reading: 0, finished: 0, "not-started": 0 };
-    for (const book of allBooks) result[statusOf(book.progress ?? 0)] += 1;
-    return result;
-  }, [allBooks]);
+  const {
+    results: visibleBooks,
+    status: pageStatus,
+    loadMore,
+  } = usePaginatedQuery(
+    api.books.getPublicBooksPage,
+    {
+      status: status === "all" ? undefined : status,
+      search: searchTerm || undefined,
+    },
+    { initialNumItems: PAGE_SIZE }
+  );
 
-  const visibleBooks = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return allBooks.filter((book) => {
-      if (status !== "all" && statusOf(book.progress ?? 0) !== status) {
-        return false;
+  const isPending = pageStatus === "LoadingFirstPage";
+  // Filters run page by page on the server, so "no matches" is only certain
+  // once every page has been checked.
+  const isSearching =
+    !isPending && visibleBooks.length === 0 && pageStatus !== "Exhausted";
+  const hasFilters = status !== "all" || searchTerm !== "";
+  const hasAnyBooks =
+    statsPending ||
+    (stats?.totalBooks ?? 0) > 0 ||
+    hasFilters ||
+    visibleBooks.length > 0;
+
+  const counts: Record<StatusFilter, number> | null = stats
+    ? {
+        all: stats.totalBooks,
+        reading: stats.inProgress,
+        finished: stats.completed,
+        "not-started": stats.notStarted,
       }
-      if (!query) return true;
-      return [book.name, book.author, book.creatorName, ...(book.tags ?? [])]
-        .filter(Boolean)
-        .some((value) => value!.toLowerCase().includes(query));
-    });
-  }, [allBooks, search, status]);
+    : null;
 
   const filters: { value: StatusFilter; label: string }[] = [
     { value: "all", label: "All" },
@@ -135,7 +149,7 @@ export default function PublicBooksPage() {
         )}
 
         {/* Search + status filters */}
-        {(isPending || allBooks.length > 0) && (
+        {hasAnyBooks && (
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative w-full sm:max-w-xs">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -178,7 +192,7 @@ export default function PublicBooksPage() {
                   )}
                 >
                   {filter.label}
-                  {!isPending && (
+                  {counts && (
                     <span className="ml-1 tabular-nums opacity-70">
                       {counts[filter.value]}
                     </span>
@@ -189,13 +203,13 @@ export default function PublicBooksPage() {
           </div>
         )}
 
-        {isPending ? (
+        {isPending || isSearching ? (
           <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, index) => (
               <BookCardSkeleton key={index} />
             ))}
           </div>
-        ) : allBooks.length === 0 ? (
+        ) : !hasFilters && visibleBooks.length === 0 ? (
           <Card className="flex flex-col items-center p-8 text-center sm:p-12">
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
               <Compass className="h-6 w-6 text-muted-foreground" />
@@ -240,6 +254,11 @@ export default function PublicBooksPage() {
             ))}
           </div>
         )}
+        <LoadMoreOnScroll
+          status={pageStatus}
+          loadMore={loadMore}
+          pageSize={PAGE_SIZE}
+        />
       </div>
     </>
   );
