@@ -768,10 +768,10 @@ export default function BookDetailPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="-ml-2 h-auto py-1.5 text-xs text-muted-foreground hover:text-foreground"
+                        className="-ml-2 h-auto max-w-full whitespace-normal py-1.5 text-left text-xs text-muted-foreground hover:text-foreground"
                       >
-                        Expected for each day you haven&apos;t logged
-                        <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                        Expected for unlogged days
+                        <ChevronDown className="ml-1 h-3.5 w-3.5 shrink-0" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
