@@ -8,6 +8,18 @@ const nextConfig: NextConfig = {
   turbopack: {},
   outputFileTracingRoot: path.join(__dirname),
 
+  experimental: {
+    // Next.js 15+ refetches per-request pages (Discover, profiles, book and
+    // community pages) from the server on every visit, flashing loading.tsx
+    // each time. Their server output is only metadata and a client shell (all
+    // data comes live from Convex), so reusing a visited page for 5 minutes
+    // is safe and lets revisits paint straight from the client query cache.
+    // Matches the query cache lifetime in lib/convex.tsx.
+    staleTimes: {
+      dynamic: 300,
+    },
+  },
+
   // Security headers recommended by the Next.js PWA guide
   // (node_modules/next/dist/docs/01-app/02-guides/progressive-web-apps.md).
   async headers() {

@@ -4,6 +4,7 @@ import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 import { useAuth } from "@clerk/nextjs";
 import { ConvexQueryClient } from "@convex-dev/react-query";
+import { ConvexQueryCacheProvider } from "convex-helpers/react/cache";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactNode, useState } from "react";
 
@@ -51,7 +52,14 @@ export function ConvexClientProvider({ children }: { children: ReactNode }) {
 
   return (
     <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      {/* Backs the paginated lists (Discover, profile books), which TanStack
+          Query can't cache. Like the QueryClient's 5-minute gcTime, it keeps a
+          query's subscription open for 5 minutes after its page unmounts. */}
+      <ConvexQueryCacheProvider expiration={1000 * 60 * 5}>
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      </ConvexQueryCacheProvider>
     </ConvexProviderWithClerk>
   );
 }
