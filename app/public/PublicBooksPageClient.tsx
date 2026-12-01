@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { usePaginatedQuery } from "convex/react";
+// Cached version: keeps the subscription alive after leaving the page, so a
+// revisit shows the first page instantly instead of "LoadingFirstPage".
+import { usePaginatedQuery } from "convex-helpers/react/cache";
 import { convexQuery } from "@convex-dev/react-query";
 import { api } from "@/convex/_generated/api";
 import { SignInButton, useUser } from "@clerk/nextjs";

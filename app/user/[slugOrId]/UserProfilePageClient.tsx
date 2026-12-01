@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { convexQuery } from "@convex-dev/react-query";
-import { usePaginatedQuery } from "convex/react";
+// Cached version: keeps the subscription alive after leaving the page, so a
+// revisit shows the first page instantly instead of "LoadingFirstPage".
+import { usePaginatedQuery } from "convex-helpers/react/cache";
 import { api } from "@/convex/_generated/api";
 import Link from "next/link";
 import Image from "next/image";
