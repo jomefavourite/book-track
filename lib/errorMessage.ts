@@ -8,6 +8,9 @@
  * Showing that verbatim leaks file paths and request ids at the user. This
  * pulls out just the sentence the mutation actually threw.
  */
+const INTERNAL_ERROR_PATTERN =
+  /ArgumentValidationError|ReturnsValidationError|Could not find public function|Object contains extra field|Object is missing the required field|Validator:/;
+
 export function toUserMessage(
   error: unknown,
   fallback = "Something went wrong. Please try again."
@@ -19,6 +22,14 @@ export function toUserMessage(
         ? error
         : "";
   if (!raw.trim()) return fallback;
+
+  // Errors from Convex itself (bad arguments, a function missing because the
+  // client and backend are out of sync) describe our code, not anything the
+  // user can fix, and dump validators and payloads. Never show those.
+  if (INTERNAL_ERROR_PATTERN.test(raw)) {
+    if (typeof console !== "undefined") console.error(raw);
+    return fallback;
+  }
 
   // The thrown message sits between "Uncaught <Type>Error:" and the stack.
   const thrown = /Uncaught\s+(?:\w*Error):\s*([\s\S]*?)(?:\n|\s+at\s+\w+\s*\(|$)/.exec(

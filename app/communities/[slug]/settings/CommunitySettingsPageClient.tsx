@@ -27,6 +27,15 @@ import { api } from "@/convex/_generated/api";
 import { trackActionFailed, trackEvent } from "@/lib/analytics";
 import type { Id } from "@/convex/_generated/dataModel";
 import Navigation from "@/components/Navigation";
+import { toUserMessage } from "@/lib/errorMessage";
+import {
+  communityNameError,
+  MIN_COMMUNITY_NAME_LENGTH,
+} from "@/lib/communityLimits";
+import {
+  CommunityReviewNotice,
+  type CommunityReviewStatus,
+} from "@/components/CommunityReviewNotice";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormPageSkeleton } from "@/components/CommunityCardSkeleton";
@@ -65,6 +74,8 @@ type CommunityDetail = {
   websiteUrl?: string;
   logoUrl?: string | null;
   viewerRole?: Role;
+  reviewStatus?: CommunityReviewStatus;
+  reviewNote?: string;
 };
 
 type Member = {
@@ -549,6 +560,13 @@ export default function CommunitySettingsPageClient() {
     const instagramUrl = String(formData.get("instagramUrl") ?? "");
     const tiktokUrl = String(formData.get("tiktokUrl") ?? "");
     const websiteUrl = String(formData.get("websiteUrl") ?? "");
+    const nameError =
+      name.trim() !== detail.name ? communityNameError(name) : null;
+    if (nameError) {
+      setError(nameError);
+      setIsSaving(false);
+      return;
+    }
     try {
       await updateCommunity({
         communityId: detail._id,
@@ -565,7 +583,7 @@ export default function CommunitySettingsPageClient() {
         description: "Your community details have been updated.",
       });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to save changes.");
+      setError(toUserMessage(caught, "Unable to save changes."));
     } finally {
       setIsSaving(false);
     }
@@ -754,6 +772,11 @@ export default function CommunitySettingsPageClient() {
               </Button>
             </header>
 
+            <CommunityReviewNotice
+              reviewStatus={detail.reviewStatus}
+              reviewNote={detail.reviewNote}
+            />
+
             <Tabs
               value={activeTab}
               onValueChange={setActiveTab}
@@ -809,6 +832,11 @@ export default function CommunitySettingsPageClient() {
                             name="name"
                             defaultValue={detail.name}
                             required
+                            minLength={
+                              detail.name.trim().length >= MIN_COMMUNITY_NAME_LENGTH
+                                ? MIN_COMMUNITY_NAME_LENGTH
+                                : undefined
+                            }
                           />
                         </Field>
                         <Field label="Description" htmlFor="community-description">

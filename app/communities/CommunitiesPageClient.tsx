@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { SignInButton, useUser } from "@clerk/nextjs";
 import { useQuery } from "@tanstack/react-query";
@@ -13,7 +14,12 @@ import {
 import { api } from "@/convex/_generated/api";
 import Navigation from "@/components/Navigation";
 import { CommunityCardSkeletonGrid } from "@/components/CommunityCardSkeleton";
-import { getBrandTheme } from "@/lib/brandColor";
+import {
+  CommunityReviewBadge,
+  type CommunityReviewStatus,
+} from "@/components/CommunityReviewNotice";
+import { getBrandCssVars } from "@/lib/brandColor";
+import { trackEvent } from "@/lib/analytics";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
@@ -30,6 +36,7 @@ type CommunityPreview = {
   viewerRole?: "owner" | "admin" | "moderator" | "member";
   isMember: boolean;
   isLocked: boolean;
+  reviewStatus?: CommunityReviewStatus;
   brandColor?: string;
   logoUrl?: string | null;
   // Only present on getMyCommunities results.
@@ -59,15 +66,15 @@ function CommunityLogo({ community }: { community: CommunityPreview }) {
       />
     );
   }
-  const brandTheme = getBrandTheme(community.brandColor);
+  const hasBrand = Object.keys(getBrandCssVars(community.brandColor)).length > 0;
   return (
     <span
       className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-lg font-semibold uppercase text-foreground"
       style={
-        brandTheme
+        hasBrand
           ? {
-              backgroundColor: brandTheme.brand,
-              color: brandTheme.brandForeground,
+              backgroundColor: "var(--brand)",
+              color: "var(--brand-foreground)",
             }
           : undefined
       }
@@ -80,7 +87,8 @@ function CommunityLogo({ community }: { community: CommunityPreview }) {
 
 function CommunityCard({ community }: { community: CommunityPreview }) {
   const activeBookHref = community.isMember ? getActiveBookHref(community) : null;
-  const brandTheme = getBrandTheme(community.brandColor);
+  const brandVars = getBrandCssVars(community.brandColor);
+  const hasBrand = Object.keys(brandVars).length > 0;
   const meta = [
     `${community.memberCount.toLocaleString()} ${community.memberCount === 1 ? "member" : "members"}`,
     community.viewerRole
@@ -89,20 +97,26 @@ function CommunityCard({ community }: { community: CommunityPreview }) {
   ].filter(Boolean);
 
   return (
-    <Card className="flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md">
+    <Card
+      className="brand-theme flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md"
+      style={brandVars as CSSProperties}
+    >
       {/* Thin brand strip so each community is recognisable at a glance. */}
       <div
         className="h-1.5 bg-muted"
-        style={brandTheme ? { backgroundColor: brandTheme.brand } : undefined}
+        style={hasBrand ? { backgroundColor: "var(--brand)" } : undefined}
         aria-hidden="true"
       />
       <div className="flex flex-1 flex-col p-4">
         <div className="flex items-center gap-3">
           <CommunityLogo community={community} />
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-base font-semibold text-foreground sm:text-lg">
-              {community.name}
-            </h3>
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className="truncate text-base font-semibold text-foreground sm:text-lg">
+                {community.name}
+              </h3>
+              <CommunityReviewBadge reviewStatus={community.reviewStatus} />
+            </div>
             <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
               {community.visibility === "private" ? (
                 <Lock className="h-3 w-3 shrink-0" />
@@ -172,11 +186,6 @@ function CommunityCard({ community }: { community: CommunityPreview }) {
 export default function CommunitiesPageClient() {
   const { user, isLoaded } = useUser();
 
-  const { data: creatorStatus } = useQuery({
-    ...convexQuery(api.communities.getCreatorStatus, {}),
-    enabled: !!user?.id,
-  });
-
   const { data: myCommunities, isPending: myPending } = useQuery({
     ...convexQuery(api.communities.getMyCommunities, {}),
     enabled: !!user?.id,
@@ -210,25 +219,20 @@ export default function CommunitiesPageClient() {
               their activity stays locked unless you are a member.
             </p>
           </div>
-          {user && creatorStatus?.canCreate ? (
-            <Button asChild>
-              <Link href="/communities/new">
-                <Plus className="h-4 w-4" />
-                Create Community
-              </Link>
-            </Button>
-          ) : user && creatorStatus?.requestStatus === "pending" ? (
-            <Button asChild variant="outline">
-              <Link href="/communities/new">Request pending</Link>
-            </Button>
-          ) : (
-            <Button asChild variant="outline">
-              <Link href="/communities/new">
-                <Plus className="h-4 w-4" />
-                Request to create a community
-              </Link>
-            </Button>
-          )}
+          <Button asChild className="shrink-0">
+            <Link
+              href="/communities/new"
+              onClick={() =>
+                trackEvent("community_create_clicked", {
+                  source: "communities_page",
+                  signed_in: Boolean(user),
+                })
+              }
+            >
+              <Plus className="h-4 w-4" />
+              Create Community
+            </Link>
+          </Button>
         </div>
 
         <section className="space-y-8">

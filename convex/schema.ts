@@ -142,11 +142,31 @@ export default defineSchema({
     websiteUrl: v.optional(v.string()),
     logoStorageId: v.optional(v.id("_storage")),
     isArchived: v.optional(v.boolean()),
+    /**
+     * New communities start "pending" and only the owner can see them until a
+     * BookTrackr admin approves. Absent ⇒ approved (communities created before
+     * review existed).
+     */
+    reviewStatus: v.optional(
+      v.union(
+        v.literal("pending"),
+        v.literal("approved"),
+        v.literal("rejected")
+      )
+    ),
+    /** Why the creator is starting this community, shown to the reviewer */
+    creationReason: v.optional(v.string()),
+    /** Optional note from the reviewer, shown to the owner on rejection */
+    reviewNote: v.optional(v.string()),
+    /** Secret for the one-click review page linked from the admin email. Cleared once reviewed */
+    reviewToken: v.optional(v.string()),
+    reviewedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_slug", ["slug"])
-    .index("by_visibility", ["visibility"]),
+    .index("by_visibility", ["visibility"])
+    .index("by_review_token", ["reviewToken"]),
 
   communityBooks: defineTable({
     communityId: v.id("communities"),
@@ -289,6 +309,11 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
   }).index("by_clerk_id", ["clerkId"]),
 
+  /**
+   * Legacy: the old "request to create a community" flow. No longer written;
+   * kept so existing rows stay valid. Every new community now goes through
+   * review instead (see convex/communityReview.ts).
+   */
   communityCreatorRequests: defineTable({
     clerkId: v.string(),
     name: v.optional(v.string()),

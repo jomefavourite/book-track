@@ -201,6 +201,7 @@ export const getScheduleForBook = query({
       !canAccessCommunityBooks({
         visibility: community.visibility,
         isMember: viewerRole !== undefined,
+        reviewStatus: community.reviewStatus,
       })
     ) {
       throw new Error("Unauthorized");

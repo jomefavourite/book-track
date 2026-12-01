@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canAccessCommunityBooks,
+  isCommunityApproved,
   validateCommunityBookInput,
 } from "../convex/communityBookRules";
 import { canManageCommunity } from "../convex/communityRules";
@@ -63,5 +64,30 @@ describe("community book rules", () => {
     expect(canAccessCommunityBooks({ visibility: "public", isMember: false })).toBe(
       true
     );
+  });
+
+  it("keeps communities awaiting review members-only", () => {
+    for (const reviewStatus of ["pending", "rejected"] as const) {
+      expect(
+        canAccessCommunityBooks({ visibility: "public", isMember: false, reviewStatus })
+      ).toBe(false);
+      expect(
+        canAccessCommunityBooks({ visibility: "public", isMember: true, reviewStatus })
+      ).toBe(true);
+    }
+    expect(
+      canAccessCommunityBooks({
+        visibility: "public",
+        isMember: false,
+        reviewStatus: "approved",
+      })
+    ).toBe(true);
+  });
+
+  it("treats communities from before review as approved", () => {
+    expect(isCommunityApproved(undefined)).toBe(true);
+    expect(isCommunityApproved("approved")).toBe(true);
+    expect(isCommunityApproved("pending")).toBe(false);
+    expect(isCommunityApproved("rejected")).toBe(false);
   });
 });

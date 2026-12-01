@@ -416,9 +416,10 @@ export default function LandingV3() {
                       variant="secondary"
                       size="lg"
                       className="px-8"
-                      onClick={() =>
-                        trackEvent("signup_started", { location: "reading_circle" })
-                      }
+                      onClick={() => {
+                        trackEvent("signup_started", { location: "reading_circle" });
+                        trackEvent("community_create_clicked", { source: "landing" });
+                      }}
                     >
                       Start a reading circle
                     </Button>

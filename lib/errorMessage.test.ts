@@ -51,6 +51,23 @@ describe("toUserMessage", () => {
     );
   });
 
+  it("hides Convex validation errors behind the fallback", () => {
+    const raw =
+      "[CONVEX M(communities:createCommunity)] [Request ID: abc] Server Error " +
+      "ArgumentValidationError: Object contains extra field `reason` that is not " +
+      'in the validator. Object: {name: "jk"} Validator: v.object({name: v.string()}) ' +
+      "Called by client";
+    expect(toUserMessage(raw, "Unable to create community.")).toBe(
+      "Unable to create community."
+    );
+    expect(
+      toUserMessage(
+        "[CONVEX Q(x:y)] Server Error Could not find public function for 'x:y'",
+        "fb"
+      )
+    ).toBe("fb");
+  });
+
   it("honors a caller-supplied fallback", () => {
     expect(toUserMessage(null, "Unable to save the schedule.")).toBe(
       "Unable to save the schedule."

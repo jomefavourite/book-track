@@ -49,9 +49,21 @@ export function validateCommunityBookInput(input: CommunityBookInput) {
   }
 }
 
+export type CommunityReviewStatus = "pending" | "approved" | "rejected";
+
+/** Communities created before review existed have no status and count as approved. */
+export function isCommunityApproved(reviewStatus?: CommunityReviewStatus) {
+  return reviewStatus === undefined || reviewStatus === "approved";
+}
+
 export function canAccessCommunityBooks(options: {
   visibility: "public" | "private";
   isMember: boolean;
+  /** Unapproved communities are members-only, whatever their visibility */
+  reviewStatus?: CommunityReviewStatus;
 }) {
-  return options.visibility === "public" || options.isMember;
+  if (options.isMember) return true;
+  return (
+    options.visibility === "public" && isCommunityApproved(options.reviewStatus)
+  );
 }
