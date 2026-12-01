@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import {
@@ -139,7 +139,8 @@ export const createBook = mutation({
       creatorName: args.creatorName,
       creatorEmail: args.creatorEmail,
       isArchived: false,
-      shareMergedReflection: false,
+      // Daily notes are public by default; visitors only see them while the book is public.
+      shareMergedReflection: true,
     };
 
     // Only include author if it's provided (not undefined)
@@ -192,6 +193,37 @@ export const setMergedReflectionSharing = mutation({
     await ctx.db.patch(args.bookId, {
       shareMergedReflection: args.shareMergedReflection,
     });
+  },
+});
+
+/**
+ * One-off: daily notes became public by default, so turn sharing on for books
+ * created before that. Visitors still only see them while the book is public.
+ * Run until isDone: `npx convex run books:backfillShareDailyNotes '{"cursor":<continueCursor>}'`
+ */
+export const backfillShareDailyNotes = internalMutation({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    batchSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const page = await ctx.db
+      .query("books")
+      .paginate({ cursor: args.cursor ?? null, numItems: args.batchSize ?? 200 });
+
+    let updated = 0;
+    for (const book of page.page) {
+      if (book.shareMergedReflection === true) continue;
+      await ctx.db.patch(book._id, { shareMergedReflection: true });
+      updated += 1;
+    }
+
+    return {
+      updated,
+      skipped: page.page.length - updated,
+      isDone: page.isDone,
+      continueCursor: page.isDone ? null : page.continueCursor,
+    };
   },
 });
 
@@ -756,6 +788,14 @@ export const deleteBook = mutation({
 
     for (const session of sessions) {
       await ctx.db.delete(session._id);
+    }
+
+    const bookNotes = await ctx.db
+      .query("bookNotes")
+      .withIndex("by_book", (q) => q.eq("bookId", args.bookId))
+      .collect();
+    for (const note of bookNotes) {
+      await ctx.db.delete(note._id);
     }
 
     // Delete the book
