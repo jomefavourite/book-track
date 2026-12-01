@@ -439,15 +439,11 @@ export default function CalendarView({
   const isMobileModalOpen = selectedDay !== null;
   const [isMobileActionPending, setIsMobileActionPending] = useState(false);
 
-  // Handle day cell click (mobile only)
+  // Open the day detail dialog when the cell itself is clicked
   const handleDayCellClick = (day: Date, e: React.MouseEvent) => {
-    // Only open modal on mobile, and only if clicking the cell itself (not checkboxes or other interactive elements)
+    // Ignore clicks on the cell's own buttons and inputs
     const target = e.target as HTMLElement;
-    if (
-      window.innerWidth < 640 &&
-      target.closest("button") === null &&
-      target.tagName !== "INPUT"
-    ) {
+    if (target.closest("button, input, select, textarea, a") === null) {
       setSelectedDay(day);
     }
   };
@@ -1730,13 +1726,48 @@ export default function CalendarView({
             const DayTypeIcon = dayIconFor(dayLabel.icon, dayLabel.behavior);
             const scheduleNote = scheduleNoteByDate.get(dateKey);
 
+            const stopValue =
+              inputValues.get(dateKey) ??
+              getStopPageInputValue(dateKey, plannedPages);
+            const stopLabel = chapterMode
+              ? `Ch ${defaultChapterForDate(dateKey)} · p. ${stopValue}`
+              : `Page ${stopValue}`;
+            const pagesRead =
+              isRead && !chapterOnlyMode
+                ? getPagesReadForDate(dateKey, plannedPages, session)
+                : 0;
+            const hasReflectionNote = Boolean(
+              session?.reflectionNote?.trim()
+            );
+            const isTimerRunningHere =
+              activeTimerDateKey === dateKey && timerPhase.status !== "setup";
+            const statusText = isRead
+              ? "read"
+              : isMissed
+                ? "missed"
+                : showDayTypeLabel
+                  ? dayLabel.name
+                  : "not logged";
+
             return (
               <div
                 key={dateKey}
+                role="button"
+                tabIndex={0}
+                aria-label={`${format(day, "MMMM d")}, ${statusText}. Open day details`}
                 onClick={(e) => {
                   handleDayCellClick(day, e);
                 }}
-                className={`relative aspect-square overflow-visible rounded border transition-colors hover:z-20 focus-within:z-20 ${
+                onKeyDown={(e) => {
+                  if (
+                    e.target === e.currentTarget &&
+                    (e.key === "Enter" || e.key === " ")
+                  ) {
+                    e.preventDefault();
+                    setSelectedDay(day);
+                  }
+                }}
+                className={`@container relative aspect-square min-w-0 cursor-pointer rounded border transition-colors hover:z-20 focus-within:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   isToday && isRead
                     ? "border-primary bg-green-100 text-green-900 dark:border-primary dark:bg-green-900 dark:text-green-50"
                     : isToday && isMissed
@@ -1744,19 +1775,21 @@ export default function CalendarView({
                       : isToday
                         ? "border-primary bg-primary/10"
                         : isRead
-                          ? "border-green-600 bg-green-100 text-green-900 dark:border-green-600 dark:bg-green-900 dark:text-green-50"
+                          ? "border-green-600 bg-green-100 text-green-900 hover:bg-green-200/70 dark:border-green-600 dark:bg-green-900 dark:text-green-50 dark:hover:bg-green-800"
                           : isMissed
-                            ? "border-red-600 bg-red-100 text-red-900 dark:border-red-600 dark:bg-red-900 dark:text-red-50"
-                            : "border-border bg-background"
-                } cursor-pointer sm:cursor-default`}
+                            ? "border-red-600 bg-red-100 text-red-900 hover:bg-red-200/70 dark:border-red-600 dark:bg-red-900 dark:text-red-50 dark:hover:bg-red-800"
+                            : "border-border bg-background hover:bg-muted/60"
+                }`}
               >
-                {/* Mobile Layout - Simplified */}
-                <div className="flex h-full flex-col p-0.5 sm:p-2">
-                  {/* Top row: Date and Checkboxes */}
-                  <div className="flex min-h-0 flex-1 items-start justify-between gap-0.5 sm:mb-1">
-                    <div className="flex items-center gap-1">
+                {/* Cell content scales with the cell's own width (container
+                    queries), so it never spills out. Full details and inputs
+                    live in the day detail dialog opened by clicking the cell. */}
+                <div className="flex h-full flex-col gap-0.5 p-0.5 @[3.5rem]:p-1 @[6rem]:p-1.5 @[8rem]:p-2">
+                  {/* Top row: date, indicators and quick actions */}
+                  <div className="flex shrink-0 items-start justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-1">
                       <span
-                        className={`text-[10px] font-semibold leading-tight sm:text-sm ${
+                        className={`shrink-0 text-[10px] font-semibold leading-tight @[4rem]:text-xs @[6rem]:text-sm ${
                           isRead
                             ? "text-green-900 dark:text-green-50"
                             : isMissed
@@ -1773,10 +1806,16 @@ export default function CalendarView({
                           note={scheduleNote}
                         />
                       ) : null}
+                      {hasReflectionNote && (
+                        <BookOpenText
+                          className="hidden h-3 w-3 shrink-0 opacity-70 @[5rem]:block"
+                          aria-label="Has a reflection note"
+                        />
+                      )}
                     </div>
-                    {/* Checkboxes - Stacked vertically on mobile, horizontal on desktop */}
-                    <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-1">
-                      {/* Read Checkbox - only show if not missed and not a non-reading scheduled day */}
+                    {/* Quick mark buttons, only when the cell has room */}
+                    <div className="hidden shrink-0 gap-1 @[7rem]:flex">
+                      {/* Read - only show if not missed and not a non-reading scheduled day */}
                       {!isMissed && !isNonReadingDay && (
                         <button
                           onClick={(e) => {
@@ -1784,7 +1823,7 @@ export default function CalendarView({
                             handleDayToggle(day);
                           }}
                           disabled={!canEdit}
-                          className={`hidden sm:flex h-5 w-5 min-w-[20px] items-center justify-center rounded border-2 transition-all sm:h-6 sm:w-6 sm:min-w-[24px] ${
+                          className={`flex h-6 w-6 items-center justify-center rounded border-2 transition-all ${
                             isRead
                               ? "border-green-600 bg-green-600"
                               : "border-input bg-background"
@@ -1797,38 +1836,26 @@ export default function CalendarView({
                             isRead ? "Mark as unread" : "Mark as read"
                           }
                         >
-                          {isRead ? (
-                            <svg
-                              className="h-3 w-3 text-white sm:h-4 sm:w-4"
-                              fill="none"
-                              stroke="currentColor"
-                              viewBox="0 0 24 24"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={3}
-                                d="M5 13l4 4L19 7"
-                              />
-                            </svg>
-                          ) : (
-                            <svg
-                              className="h-3 w-3 text-muted-foreground opacity-30 sm:h-4 sm:w-4"
-                              fill="none"
-                              stroke="currentColor"
-                              viewBox="0 0 24 24"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={3}
-                                d="M5 13l4 4L19 7"
-                              />
-                            </svg>
-                          )}
+                          <svg
+                            className={`h-4 w-4 ${
+                              isRead
+                                ? "text-white"
+                                : "text-muted-foreground opacity-30"
+                            }`}
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={3}
+                              d="M5 13l4 4L19 7"
+                            />
+                          </svg>
                         </button>
                       )}
-                      {/* Missed Checkbox - only real reading days can be "missed" */}
+                      {/* Missed - only real reading days can be "missed" */}
                       {!isRead && dayLabel.behavior === "reading" && (
                         <button
                           onClick={(e) => {
@@ -1836,7 +1863,7 @@ export default function CalendarView({
                             handleMissedToggle(day);
                           }}
                           disabled={!canEdit}
-                          className={`hidden sm:flex h-5 w-5 min-w-[20px] items-center justify-center rounded border-2 transition-all sm:h-6 sm:w-6 sm:min-w-[24px] ${
+                          className={`flex h-6 w-6 items-center justify-center rounded border-2 transition-all ${
                             isMissed
                               ? "border-red-600 bg-red-600"
                               : "border-input bg-background"
@@ -1849,378 +1876,126 @@ export default function CalendarView({
                             isMissed ? "Mark as not missed" : "Mark as missed"
                           }
                         >
-                          {isMissed ? (
-                            <svg
-                              className="h-3 w-3 text-white sm:h-4 sm:w-4"
-                              fill="none"
-                              stroke="currentColor"
-                              viewBox="0 0 24 24"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={3}
-                                d="M6 18L18 6M6 6l12 12"
-                              />
-                            </svg>
-                          ) : (
-                            <svg
-                              className="h-3 w-3 text-muted-foreground opacity-30 sm:h-4 sm:w-4"
-                              fill="none"
-                              stroke="currentColor"
-                              viewBox="0 0 24 24"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={3}
-                                d="M6 18L18 6M6 6l12 12"
-                              />
-                            </svg>
-                          )}
+                          <svg
+                            className={`h-4 w-4 ${
+                              isMissed
+                                ? "text-white"
+                                : "text-muted-foreground opacity-30"
+                            }`}
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={3}
+                              d="M6 18L18 6M6 6l12 12"
+                            />
+                          </svg>
                         </button>
                       )}
                     </div>
                   </div>
 
-                  {/* Desktop: Show all info directly in the cell */}
-                  <div className="hidden flex-1 flex-col justify-end gap-1 sm:flex">
-                    {isRead && (
-                      <div className="mb-1">
-                        <div className="text-[10px] text-green-800 dark:text-green-100 sm:text-xs">
-                          {chapterOnlyMode
-                            ? `Target: Chapter ${targetChapter}`
-                            : `Plan: ${plannedPages} pages`}
-                        </div>
-                        <div className="text-[10px] text-green-800 dark:text-green-100 sm:text-xs">
-                          {chapterOnlyMode
-                            ? `Read: Chapter ${readChapter}`
-                            : `Stop: ${
-                                chapterMode
-                                  ? `Ch ${defaultChapterForDate(dateKey)} · `
-                                  : "Page "
-                              }${
-                                inputValues.get(dateKey) ??
-                                getStopPageInputValue(dateKey, plannedPages)
-                              }`}
-                        </div>
-                        {!chapterOnlyMode && (
-                          <div className="text-[10px] text-green-800 dark:text-green-100 sm:text-xs">
-                            {`Read: ${getPagesReadForDate(
-                              dateKey,
-                              plannedPages,
-                              session
-                            )} pages`}
-                          </div>
-                        )}
-                        {canEdit && chapterMode && !chapterOnlyMode && (
-                          <div className="flex gap-1">
-                            {useChapterDropdown ? (
-                              <select
-                                value={String(defaultChapterForDate(dateKey))}
-                                onChange={(e) => {
-                                  e.stopPropagation();
-                                  handleChapterInputChange(
-                                    dateKey,
-                                    e.target.value
-                                  );
-                                  void handleChapterUpdate(
-                                    day,
-                                    Number(e.target.value)
-                                  );
-                                }}
-                                onClick={(e) => e.stopPropagation()}
-                                disabled={!canEdit}
-                                className="h-6 min-w-0 flex-1 rounded border border-input bg-background px-1 text-[10px] text-foreground dark:text-foreground sm:h-7 sm:text-xs"
-                              >
-                                {Array.from(
-                                  { length: chapterDropdownMax },
-                                  (_, index) => index + 1
-                                ).map((chapter) => (
-                                  <option
-                                    key={chapter}
-                                    value={chapter}
-                                  >
-                                    Ch {chapter}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              <Input
-                                type="number"
-                                inputMode="numeric"
-                                value={String(defaultChapterForDate(dateKey))}
-                                onChange={(e) => {
-                                  e.stopPropagation();
-                                  handleChapterInputChange(
-                                    dateKey,
-                                    e.target.value
-                                  );
-                                }}
-                                onBlur={(e) => {
-                                  e.stopPropagation();
-                                  void handleChapterInputBlur(day);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.currentTarget.blur();
-                                  }
-                                }}
-                                onClick={(e) => e.stopPropagation()}
-                                disabled={!canEdit}
-                                min="1"
-                                placeholder="Ch."
-                                className="h-6 min-w-0 flex-1 px-1 text-foreground dark:text-foreground text-[10px] sm:h-7 sm:text-xs"
-                              />
-                            )}
-                            <Input
-                              type="number"
-                              id="actualPages"
-                              value={
-                                inputValues.get(dateKey) ??
-                                getStopPageInputValue(dateKey, plannedPages)
-                              }
-                              onChange={(e) => {
-                                e.stopPropagation();
-                                handleInputChange(dateKey, e.target.value);
-                              }}
-                              onBlur={(e) => {
-                                e.stopPropagation();
-                                handleInputBlur(day);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.currentTarget.blur();
-                                }
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                              disabled={!canEdit}
-                              min="0"
-                              max={book.totalPages}
-                              placeholder="Stop"
-                              className="h-6 w-12 shrink-0 px-1 text-foreground dark:text-foreground text-[10px] sm:h-7 sm:w-14 sm:text-xs"
-                            />
-                          </div>
-                        )}
-                        {canEdit &&
-                          chapterMode &&
-                          chapterOnlyMode &&
-                          (useChapterDropdown ? (
-                            <select
-                              value={String(defaultChapterForDate(dateKey))}
-                              onChange={(e) => {
-                                e.stopPropagation();
-                                handleChapterInputChange(
-                                  dateKey,
-                                  e.target.value
-                                );
-                                void handleChapterUpdate(
-                                  day,
-                                  Number(e.target.value)
-                                );
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                              disabled={!canEdit}
-                              className="h-6 w-full rounded border border-input bg-background px-1 text-[10px] text-foreground dark:text-foreground sm:h-7 sm:text-xs"
-                            >
-                              {Array.from(
-                                { length: chapterDropdownMax },
-                                (_, index) => index + 1
-                              ).map((chapter) => (
-                                <option
-                                  key={chapter}
-                                  value={chapter}
-                                >
-                                  Chapter {chapter}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <Input
-                              type="number"
-                              inputMode="numeric"
-                              value={String(defaultChapterForDate(dateKey))}
-                              onChange={(e) => {
-                                e.stopPropagation();
-                                handleChapterInputChange(
-                                  dateKey,
-                                  e.target.value
-                                );
-                              }}
-                              onBlur={(e) => {
-                                e.stopPropagation();
-                                void handleChapterInputBlur(day);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.currentTarget.blur();
-                                }
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                              disabled={!canEdit}
-                              min="1"
-                              placeholder="Ch."
-                              className="h-6 w-full px-1 text-foreground dark:text-foreground text-[10px] sm:h-7 sm:text-xs"
-                            />
-                          ))}
-                        {canEdit && !chapterMode && !chapterOnlyMode && (
-                          <Input
-                            type="number"
-                            id="actualPages"
-                            value={
-                              inputValues.get(dateKey) ??
-                              getStopPageInputValue(dateKey, plannedPages)
-                            }
-                            onChange={(e) => {
-                              e.stopPropagation();
-                              handleInputChange(dateKey, e.target.value);
-                            }}
-                            onBlur={(e) => {
-                              e.stopPropagation();
-                              handleInputBlur(day);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.currentTarget.blur();
-                              }
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                            disabled={!canEdit}
-                            min="0"
-                            max={book.totalPages}
-                            placeholder="Stop page"
-                            className="h-6 w-full px-1 text-foreground dark:text-foreground text-[10px] sm:h-7 sm:text-xs"
-                          />
-                        )}
-                        {canEdit && (
-                          <ReflectionNoteEditor
-                            dayLabel={format(day, "MMMM d, yyyy")}
-                            note={session?.reflectionNote}
-                            canEdit={canEdit}
-                            compact
-                            onSave={(note) =>
-                              handleReflectionNoteSave(dateKey, note)
-                            }
-                          />
+                  {/* Summary: shorter text in smaller cells */}
+                  <div className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden text-center text-[9px] leading-tight @[4rem]:text-[10px] @[6rem]:text-left @[7rem]:text-xs">
+                    {isRead ? (
+                      <div className="min-w-0 font-medium text-green-800 dark:text-green-100">
+                        {chapterOnlyMode ? (
+                          <>
+                            <span className="block truncate @[7rem]:hidden">
+                              Ch {readChapter}
+                            </span>
+                            <span className="hidden truncate @[7rem]:block">
+                              Target: Chapter {targetChapter}
+                            </span>
+                            <span className="hidden truncate @[7rem]:block">
+                              Read: Chapter {readChapter}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="block truncate @[5rem]:hidden">
+                              {pagesRead}p
+                            </span>
+                            <span className="hidden truncate @[5rem]:block @[7rem]:hidden">
+                              Read {formatPageCount(pagesRead)}
+                            </span>
+                            <span className="hidden truncate @[7rem]:block">
+                              Plan: {formatPageCount(plannedPages)}
+                            </span>
+                            <span className="hidden truncate @[7rem]:block">
+                              Stop: {stopLabel}
+                            </span>
+                            <span className="hidden truncate @[7rem]:block">
+                              Read: {formatPageCount(pagesRead)}
+                            </span>
+                          </>
                         )}
                       </div>
-                    )}
-                    {isMissed && (
-                      <div className="text-[10px] text-red-800 dark:text-red-100 sm:text-xs">
+                    ) : isMissed ? (
+                      <div className="truncate font-medium text-red-800 dark:text-red-100">
                         Missed
                       </div>
-                    )}
-                    {showDayTypeLabel ? (
-                      <div className="hidden items-center gap-1 text-[10px] text-muted-foreground sm:flex sm:text-xs">
-                        <DayTypeIcon className="h-3 w-3 shrink-0" />
-                        {dayLabel.name}
+                    ) : showDayTypeLabel ? (
+                      <div className="flex min-w-0 items-center justify-center gap-1 text-muted-foreground @[6rem]:justify-start">
+                        <DayTypeIcon className="hidden h-3 w-3 shrink-0 @[4rem]:block" />
+                        <span className="truncate">{dayLabel.name}</span>
                       </div>
                     ) : (
                       <>
-                        {!isRead &&
-                          !isMissed &&
+                        {isTimerRunningHere ? (
+                          <div className="flex min-w-0 items-center justify-center gap-0.5 font-mono text-muted-foreground @[6rem]:justify-start">
+                            <Timer className="hidden h-2.5 w-2.5 shrink-0 @[4rem]:block" />
+                            <span className="truncate">
+                              {timerPhase.status === "finished"
+                                ? "Done!"
+                                : formatCountdown(timerDisplaySec)}
+                            </span>
+                          </div>
+                        ) : (
                           (chapterOnlyMode || plannedPages > 0) && (
-                            <div className="text-[10px] text-muted-foreground sm:text-xs">
-                              {chapterOnlyMode
-                                ? `Chapter ${targetChapter}`
-                                : `${plannedPages} `}
-                              {!chapterOnlyMode && (
-                                <span className="hidden sm:inline">pages</span>
+                            <div className="min-w-0 text-muted-foreground">
+                              {chapterOnlyMode ? (
+                                <>
+                                  <span className="block truncate @[6rem]:hidden">
+                                    Ch {targetChapter}
+                                  </span>
+                                  <span className="hidden truncate @[6rem]:block">
+                                    Chapter {targetChapter}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="block truncate @[5rem]:hidden">
+                                    {plannedPages}p
+                                  </span>
+                                  <span className="hidden truncate @[5rem]:block">
+                                    {formatPageCount(plannedPages)}
+                                  </span>
+                                </>
                               )}
                             </div>
-                          )}
-                        {session?.timerDurationSec && !isMissed && !isRead && (
-                          <div className="hidden sm:flex items-center gap-0.5 text-[9px] text-muted-foreground">
-                            <Timer className="h-2.5 w-2.5" />
-                            {formatTimerDuration(session.timerDurationSec)}
-                          </div>
+                          )
                         )}
-                        {canEdit && !isRead && !isMissed && (
+                        {canEdit && !isTimerRunningHere && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               setOpenTimerDateKey(dateKey);
                             }}
-                            className="hidden sm:flex items-center gap-0.5 rounded text-muted-foreground transition-colors hover:text-foreground"
+                            className="mt-0.5 hidden w-fit items-center gap-0.5 rounded text-[10px] text-muted-foreground transition-colors hover:text-foreground @[7rem]:flex"
                             aria-label="Reading timer"
                           >
-                            {activeTimerDateKey === dateKey &&
-                            timerPhase.status !== "setup" ? (
-                              <span className="inline-flex items-center gap-0.5 font-mono text-[9px]">
-                                <Timer className="h-2.5 w-2.5" />
-                                {timerPhase.status === "finished"
-                                  ? "Done!"
-                                  : formatCountdown(timerDisplaySec)}
-                              </span>
-                            ) : (
-                              <Timer className="h-3 w-3" />
-                            )}
+                            <Timer className="h-3 w-3 shrink-0" />
+                            {session?.timerDurationSec
+                              ? formatTimerDuration(session.timerDurationSec)
+                              : null}
                           </button>
                         )}
                       </>
                     )}
-                  </div>
-
-                  {/* Mobile: Show minimal info at bottom */}
-                  <div className="mt-auto flex items-center justify-center sm:hidden">
-                    {isRead && (
-                      <div className="truncate text-[9px] font-medium text-green-800 dark:text-green-100 leading-2.5">
-                        {chapterOnlyMode ? (
-                          <>
-                            <span className="block">
-                              Tg: Ch {targetChapter}
-                            </span>
-                            <span className="block">Rd: Ch {readChapter}</span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="block">{`Plan:${plannedPages}`}</span>
-                            <span className="block">
-                              {`Stop:${chapterMode ? ` Ch ${defaultChapterForDate(dateKey)} · ` : " "}${
-                                inputValues.get(dateKey) ??
-                                getStopPageInputValue(dateKey, plannedPages)
-                              } `}
-                            </span>
-                            <span className="block">
-                              {`Rd:${getPagesReadForDate(
-                                dateKey,
-                                plannedPages,
-                                session
-                              )}p`}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    )}
-                    {isMissed && (
-                      <div className="truncate text-[9px] font-medium text-red-800 dark:text-red-100">
-                        Missed
-                      </div>
-                    )}
-                    {showDayTypeLabel ? (
-                      <div className="flex items-center gap-1 truncate text-[9px] text-muted-foreground">
-                        <DayTypeIcon className="h-2.5 w-2.5 shrink-0" />
-                        {dayLabel.name}
-                      </div>
-                    ) : !isRead &&
-                      !isMissed &&
-                      activeTimerDateKey === dateKey &&
-                      timerPhase.status !== "setup" ? (
-                      <div className="flex items-center gap-0.5 font-mono text-[9px] text-muted-foreground">
-                        <Timer className="h-2.5 w-2.5" />
-                        {timerPhase.status === "finished"
-                          ? "Done!"
-                          : formatCountdown(timerDisplaySec)}
-                      </div>
-                    ) : !isRead &&
-                      !isMissed &&
-                      (chapterOnlyMode || plannedPages > 0) ? (
-                      <div className="truncate text-[9px] text-muted-foreground">
-                        {chapterOnlyMode
-                          ? `Chapter ${targetChapter}`
-                          : `${plannedPages} pages`}
-                      </div>
-                    ) : null}
                   </div>
                 </div>
               </div>
@@ -2229,7 +2004,7 @@ export default function CalendarView({
         </div>
       </Card>
 
-      {/* Mobile Modal for Day Details */}
+      {/* Day detail dialog: bottom sheet on phones, centered on larger screens */}
       <Dialog
         open={isMobileModalOpen}
         onOpenChange={(open: boolean) => {
@@ -2253,7 +2028,7 @@ export default function CalendarView({
           }
         }}
       >
-        <DialogContent className="bottom-0 left-0 right-0 top-auto max-h-[85vh] w-full max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-t-lg border-t sm:hidden data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom">
+        <DialogContent className="max-sm:bottom-0 max-sm:left-0 max-sm:right-0 max-sm:top-auto max-sm:max-h-[85vh] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 overflow-y-auto max-sm:rounded-t-lg max-sm:border-x-0 max-sm:border-b-0 max-sm:data-[state=closed]:slide-out-to-bottom max-sm:data-[state=open]:slide-in-from-bottom">
           {renderMobileDayDetail()}
         </DialogContent>
       </Dialog>
@@ -2295,6 +2070,10 @@ interface DayDetailModalProps {
   onReflectionNoteSave: (note: string) => Promise<void>;
   onTimerOpen?: () => void;
   savedTimerDurationSec?: number;
+}
+
+function formatPageCount(count: number) {
+  return `${count} ${count === 1 ? "page" : "pages"}`;
 }
 
 async function copyTextToClipboard(text: string) {
@@ -2584,7 +2363,7 @@ function DayDetailModal({
             <div className="rounded-lg border border-input bg-muted px-4 py-2 text-lg font-semibold text-foreground">
               {chapterOnlyMode
                 ? `Chapter ${plannedChapter}`
-                : `${plannedPages} pages`}
+                : formatPageCount(plannedPages)}
             </div>
           </div>
 
