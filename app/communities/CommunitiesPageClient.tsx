@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { SignInButton, useUser } from "@clerk/nextjs";
 import { useQuery } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ import {
 import { api } from "@/convex/_generated/api";
 import Navigation from "@/components/Navigation";
 import { CommunityCardSkeletonGrid } from "@/components/CommunityCardSkeleton";
-import { getBrandTheme } from "@/lib/brandColor";
+import { getBrandCssVars } from "@/lib/brandColor";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
@@ -59,15 +60,15 @@ function CommunityLogo({ community }: { community: CommunityPreview }) {
       />
     );
   }
-  const brandTheme = getBrandTheme(community.brandColor);
+  const hasBrand = Object.keys(getBrandCssVars(community.brandColor)).length > 0;
   return (
     <span
       className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-lg font-semibold uppercase text-foreground"
       style={
-        brandTheme
+        hasBrand
           ? {
-              backgroundColor: brandTheme.brand,
-              color: brandTheme.brandForeground,
+              backgroundColor: "var(--brand)",
+              color: "var(--brand-foreground)",
             }
           : undefined
       }
@@ -80,7 +81,8 @@ function CommunityLogo({ community }: { community: CommunityPreview }) {
 
 function CommunityCard({ community }: { community: CommunityPreview }) {
   const activeBookHref = community.isMember ? getActiveBookHref(community) : null;
-  const brandTheme = getBrandTheme(community.brandColor);
+  const brandVars = getBrandCssVars(community.brandColor);
+  const hasBrand = Object.keys(brandVars).length > 0;
   const meta = [
     `${community.memberCount.toLocaleString()} ${community.memberCount === 1 ? "member" : "members"}`,
     community.viewerRole
@@ -89,11 +91,14 @@ function CommunityCard({ community }: { community: CommunityPreview }) {
   ].filter(Boolean);
 
   return (
-    <Card className="flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md">
+    <Card
+      className="brand-theme flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md"
+      style={brandVars as CSSProperties}
+    >
       {/* Thin brand strip so each community is recognisable at a glance. */}
       <div
         className="h-1.5 bg-muted"
-        style={brandTheme ? { backgroundColor: brandTheme.brand } : undefined}
+        style={hasBrand ? { backgroundColor: "var(--brand)" } : undefined}
         aria-hidden="true"
       />
       <div className="flex flex-1 flex-col p-4">

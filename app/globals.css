@@ -93,6 +93,25 @@
   }
 }
 
+/* Community brand theming. Elements with `brand-theme` get per-mode brand
+   colours from getBrandCssVars (lib/brandColor.ts), which adjusts colours that
+   would vanish against the light or dark background. Without a brand colour
+   the app's own primary/accent colours are used. */
+.brand-theme {
+  --brand: var(--brand-light, var(--primary));
+  --brand-foreground: var(--brand-light-foreground, var(--primary-foreground));
+  --brand-soft: var(--brand-light-soft, var(--accent));
+  --brand-border: var(--brand-light-border, var(--border));
+}
+
+.dark .brand-theme,
+.dark.brand-theme {
+  --brand: var(--brand-dark, var(--primary));
+  --brand-foreground: var(--brand-dark-foreground, var(--primary-foreground));
+  --brand-soft: var(--brand-dark-soft, var(--accent));
+  --brand-border: var(--brand-dark-border, var(--border));
+}
+
 /* ---------------------------------------------------------------- */
 /* Landing page motion system — transform/opacity only (GPU cheap)  */
 /* ---------------------------------------------------------------- */
