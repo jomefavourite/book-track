@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { convexQuery } from "@convex-dev/react-query";
+import { usePaginatedQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import Link from "next/link";
 import Image from "next/image";
@@ -27,6 +28,7 @@ import { parseDateFromStorage } from "@/lib/dateUtils";
 import { normalizeTagKey } from "@/lib/bookTags";
 import Navigation from "@/components/Navigation";
 import PublicBookCard from "@/components/PublicBookCard";
+import LoadMoreOnScroll from "@/components/LoadMoreOnScroll";
 import ReadingHeatmap from "@/components/ReadingHeatmap";
 import ReadingPlan, { ReadingPlanPreview } from "@/components/ReadingPlan";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -47,6 +49,8 @@ import EditProfileDialog from "@/components/EditProfileDialog";
 import SocialLinksList, { toSocialLinks } from "@/components/SocialLinks";
 
 type ProfileTab = "overview" | "books" | "plan";
+
+const BOOKS_PAGE_SIZE = 12;
 
 const TAG_CHIP =
   "shrink-0 rounded-full border px-3 py-1.5 text-sm transition-colors";
@@ -82,8 +86,10 @@ export default function UserProfilePage() {
     liveProfileUser ??
     (renameSnapshot && renameSnapshot.slug === slugOrId ? renameSnapshot : liveProfileUser);
 
+  // Light rows for every book (Overview, topic chips, month filter, counts).
+  // The Books tab grid itself loads full books a page at a time below.
   const { data: books = [], isPending: booksPending } = useQuery({
-    ...convexQuery(api.books.getBooksForProfile, {
+    ...convexQuery(api.books.getProfileBooksSummary, {
       profileUserId: profileUser?.clerkId ?? "",
     }),
     enabled: !!profileUser?.clerkId,
@@ -237,33 +243,27 @@ export default function UserProfilePage() {
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [books]);
 
-  // Apply the tag and month filters together (a book must match both).
-  // A book counts for a month if its reading range overlaps that month.
-  const visibleBooks = useMemo(
-    () =>
-      books.filter((book) => {
-        if (
-          selectedTag &&
-          !(book.tags ?? []).some(
-            (tag) => normalizeTagKey(tag) === selectedTag
-          )
-        ) {
-          return false;
+  // Tag and month filters run on the server (a book must match both). A book
+  // counts for a month if its reading range overlaps that month.
+  const {
+    results: visibleBooks,
+    status: booksPageStatus,
+    loadMore: loadMoreBooks,
+  } = usePaginatedQuery(
+    api.books.getProfileBooksPage,
+    profileUser?.clerkId
+      ? {
+          profileUserId: profileUser.clerkId,
+          tag: selectedTag ?? undefined,
+          month: selectedMonth ?? undefined,
         }
-        if (selectedMonth) {
-          const startKey = format(
-            parseDateFromStorage(book.startDate),
-            "yyyy-MM"
-          );
-          const endKey = format(parseDateFromStorage(book.endDate), "yyyy-MM");
-          if (!(startKey <= selectedMonth && selectedMonth <= endKey)) {
-            return false;
-          }
-        }
-        return true;
-      }),
-    [books, selectedTag, selectedMonth]
+      : "skip",
+    { initialNumItems: BOOKS_PAGE_SIZE }
   );
+  // Filters run page by page, so "no matches" is only certain at the end.
+  const booksGridPending =
+    booksPageStatus === "LoadingFirstPage" ||
+    (visibleBooks.length === 0 && booksPageStatus !== "Exhausted");
 
   const [copied, setCopied] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -704,13 +704,13 @@ export default function UserProfilePage() {
               )}
             </div>
 
-            {booksPending ? (
+            {booksGridPending ? (
               <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
                 {Array.from({ length: 6 }).map((_, index) => (
                   <BookCardSkeleton key={index} />
                 ))}
               </div>
-            ) : books.length === 0 ? (
+            ) : visibleBooks.length === 0 && !selectedTag && !selectedMonth ? (
               <Card className="p-8 text-center">
                 <p className="text-muted-foreground">
                   {isOwnProfile ? "No books yet." : "No public books yet."}
@@ -734,6 +734,12 @@ export default function UserProfilePage() {
                 ))}
               </div>
             )}
+            <LoadMoreOnScroll
+              status={booksPageStatus}
+              loadMore={loadMoreBooks}
+              pageSize={BOOKS_PAGE_SIZE}
+              loadedCount={visibleBooks.length}
+            />
           </TabsContent>
 
           {/* Plan */}
