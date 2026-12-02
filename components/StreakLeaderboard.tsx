@@ -3,16 +3,25 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { format, parse } from "date-fns";
+import { format } from "date-fns";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { convexQuery } from "@convex-dev/react-query";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowDown, ChevronRight, Flame, Trophy } from "lucide-react";
+import {
+  ArrowDown,
+  Award,
+  BookOpen,
+  ChevronRight,
+  Flame,
+  Trophy,
+  type LucideIcon,
+} from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import LoadMoreOnScroll from "@/components/LoadMoreOnScroll";
+import { POINTS } from "@/lib/readingStreak";
 import { cn } from "@/lib/utils";
 
 type LeaderboardData = FunctionReturnType<
@@ -22,11 +31,12 @@ export type LeaderboardEntry = LeaderboardData["entries"][number];
 
 const PAGE_SIZE = 20;
 const VIEWER_ROW_ID = "leaderboard-you";
+export const HOW_RANKING_WORKS_ID = "how-ranking-works";
 
 /**
- * Readers with public books, ranked by current streak. Uses the viewer's local
- * date so streaks match the ones shown on profiles. Keeps the previous result
- * on screen while a bigger page loads.
+ * Readers with public books, ranked by points. Uses the viewer's local date so
+ * streaks match the ones shown on profiles. Keeps the previous result on
+ * screen while a bigger page loads.
  */
 function useStreakLeaderboard(limit: number) {
   const [today] = useState(() => format(new Date(), "yyyy-MM-dd"));
@@ -56,21 +66,210 @@ function useInView(node: Element | null) {
 const plural = (count: number, word: string) =>
   `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
 
+const compactNumber = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
 function ordinal(n: number) {
   const tens = n % 100;
   if (tens >= 11 && tens <= 13) return `${n}th`;
   return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 }
 
-function lastReadLabel(entry: LeaderboardEntry) {
-  if (entry.rank !== null) {
-    return entry.readToday ? "Read today" : "Last read yesterday";
+/* ------------------------------------------------------------------ */
+/* The three things readers are ranked on                              */
+/* ------------------------------------------------------------------ */
+
+type StatKey = "currentStreak" | "longestStreak" | "pages";
+
+const STATS: Record<
+  StatKey,
+  {
+    label: string;
+    icon: LucideIcon;
+    iconClass: string;
+    /** Points and what they're per, e.g. ["10 pts", "per day"]. */
+    rate: [string, string];
+    description: string;
   }
-  if (!entry.lastReadDate) return "No recent reading";
-  const date = parse(entry.lastReadDate, "yyyy-MM-dd", new Date());
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return `Last read ${format(date, sameYear ? "MMM d" : "MMM d, yyyy")}`;
+> = {
+  currentStreak: {
+    label: "Current streak",
+    icon: Flame,
+    iconClass: "text-orange-600 dark:text-orange-400",
+    rate: [`${POINTS.perCurrentStreakDay} pts`, "per day"],
+    description: "Days in a row you're reading right now. Counts the most.",
+  },
+  longestStreak: {
+    label: "Longest streak",
+    icon: Award,
+    iconClass: "text-amber-600 dark:text-amber-400",
+    rate: [`${POINTS.perLongestStreakDay} pts`, "per day"],
+    description: "Your best run ever. You keep it even after a streak ends.",
+  },
+  pages: {
+    label: "Pages read",
+    icon: BookOpen,
+    iconClass: "text-sky-600 dark:text-sky-400",
+    rate: ["1 pt", `per ${POINTS.pagesPerPoint} pages`],
+    description: "Every page you've read across your books.",
+  },
+};
+
+function statValue(entry: LeaderboardEntry, key: StatKey) {
+  switch (key) {
+    case "currentStreak":
+      return plural(entry.currentStreak, "day");
+    case "longestStreak":
+      return plural(entry.longestStreak, "day");
+    case "pages":
+      return entry.pagesRead.toLocaleString();
+  }
 }
+
+/** Short wording for chips: "2-day streak", "Best 16 days", "35.7K pages". */
+function chipLabel(entry: LeaderboardEntry, key: StatKey) {
+  switch (key) {
+    case "currentStreak":
+      return entry.currentStreak > 0
+        ? `${entry.currentStreak}-day streak`
+        : "No streak";
+    case "longestStreak":
+      return `Best ${plural(entry.longestStreak, "day")}`;
+    case "pages":
+      return `${compactNumber.format(entry.pagesRead)} pages`;
+  }
+}
+
+/**
+ * The visible explanation of the ranking: what earns points and how ties are
+ * broken. Lives at the top of /leaderboard, linked from Discover.
+ */
+export function HowRankingWorks({ className }: { className?: string }) {
+  return (
+    <section
+      id={HOW_RANKING_WORKS_ID}
+      aria-labelledby={`${HOW_RANKING_WORKS_ID}-title`}
+      className={cn("scroll-mt-24 rounded-lg border border-border bg-muted/30 p-4", className)}
+    >
+      <h2
+        id={`${HOW_RANKING_WORKS_ID}-title`}
+        className="text-sm font-semibold text-foreground"
+      >
+        How ranking works
+      </h2>
+      <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+        Readers earn points from three things. Reading every day is the fastest
+        way up, and a long streak still counts after it ends.
+      </p>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+        {(Object.keys(STATS) as StatKey[]).map((key) => {
+          const stat = STATS[key];
+          const Icon = stat.icon;
+          return (
+            <li
+              key={key}
+              className="flex items-center gap-3 rounded-md border border-border bg-card px-3 py-2 sm:flex-col sm:items-start sm:gap-1 sm:p-3"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                  <Icon className={cn("h-4 w-4 shrink-0", stat.iconClass)} />
+                  {stat.label}
+                </p>
+                <p className="mt-0.5 hidden text-xs text-muted-foreground sm:block">
+                  {stat.description}
+                </p>
+              </div>
+              <p className="shrink-0 text-right tabular-nums sm:order-first sm:text-left">
+                <span className="text-base font-bold text-foreground">
+                  {stat.rate[0]}
+                </span>
+                <span className="ml-1 text-xs text-muted-foreground">
+                  {stat.rate[1]}
+                </span>
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2.5 text-xs text-muted-foreground">
+        Points are added up, highest first. Ties go to the longer current
+        streak, then the longest streak, then pages read.
+      </p>
+    </section>
+  );
+}
+
+/** Current streak, longest streak and pages, in words, with their icons. */
+function StatChips({
+  entry,
+  stacked = false,
+  singleLine = false,
+  className,
+}: {
+  entry: LeaderboardEntry;
+  /** One per line (podium) instead of in a row. */
+  stacked?: boolean;
+  /** Keep to one line, clipping what doesn't fit (sticky bar). */
+  singleLine?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "flex text-xs text-muted-foreground",
+        stacked
+          ? "flex-col items-center gap-0.5 text-[11px] sm:text-xs"
+          : singleLine
+            ? "items-center gap-x-2.5 overflow-hidden"
+            : "flex-wrap items-center gap-x-2.5 gap-y-0.5",
+        className
+      )}
+    >
+      {(Object.keys(STATS) as StatKey[]).map((key) => {
+        const stat = STATS[key];
+        const Icon = stat.icon;
+        const muted = key === "currentStreak" && entry.currentStreak === 0;
+        return (
+          <span
+            key={key}
+            className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums"
+            title={`${stat.label}: ${statValue(entry, key)}`}
+          >
+            <Icon
+              className={cn("h-3 w-3 shrink-0", muted ? "opacity-60" : stat.iconClass)}
+            />
+            <span className={cn(!muted && "text-foreground/80")}>
+              {chipLabel(entry, key)}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function PointsTotal({
+  total,
+  className,
+}: {
+  total: number;
+  className?: string;
+}) {
+  return (
+    <span className={cn("shrink-0 text-right tabular-nums", className)}>
+      <span className="text-sm font-bold text-foreground">
+        {total.toLocaleString()}
+      </span>
+      <span className="ml-0.5 text-xs text-muted-foreground">pts</span>
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared bits                                                         */
+/* ------------------------------------------------------------------ */
 
 /** Gold, silver, bronze for ranks 1–3. */
 const MEDAL_STYLES: Record<number, string> = {
@@ -137,7 +336,7 @@ function RankBadge({
         (rank !== null && MEDAL_STYLES[rank]) || "bg-muted text-muted-foreground",
         className
       )}
-      aria-label={rank !== null ? `Rank ${rank}` : "Not ranked"}
+      aria-label={rank !== null ? `Rank ${rank}` : "Not ranked yet"}
     >
       {rank ?? "–"}
     </span>
@@ -148,29 +347,6 @@ function YouPill() {
   return (
     <span className="shrink-0 rounded-full bg-primary px-1.5 py-px text-[10px] font-semibold uppercase leading-4 tracking-wide text-primary-foreground">
       You
-    </span>
-  );
-}
-
-function StreakCount({
-  days,
-  className,
-}: {
-  days: number;
-  className?: string;
-}) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 font-semibold tabular-nums",
-        days > 0
-          ? "text-orange-600 dark:text-orange-400"
-          : "text-muted-foreground",
-        className
-      )}
-    >
-      <Flame className="h-3.5 w-3.5 shrink-0" />
-      {plural(days, "day")}
     </span>
   );
 }
@@ -221,7 +397,8 @@ function TopReader({
         </span>
         {entry.isViewer && <YouPill />}
       </span>
-      <StreakCount days={entry.streakDays} className="mt-0.5 text-xs sm:text-sm" />
+      <PointsTotal total={entry.points.total} className="mt-0.5" />
+      <StatChips entry={entry} stacked className="mt-1.5" />
     </Link>
   );
 }
@@ -264,35 +441,48 @@ function PodiumSkeleton() {
         <div key={index} className="flex flex-col items-center gap-2 py-3">
           <Skeleton className="h-14 w-14 rounded-full" />
           <Skeleton className="h-4 w-20" />
-          <Skeleton className="h-3 w-12" />
+          <Skeleton className="h-3 w-24" />
         </div>
       ))}
     </div>
   );
 }
 
-/** "You're 12th" / "You're not on a streak" with the line under it. */
+/** "You're 12th of 45" with the reader's three stats under it. */
 function ViewerSummary({
   viewer,
   total,
+  withPoints = false,
 }: {
   viewer: LeaderboardEntry;
   total?: number;
+  /** Add " · 373 pts" to the title, for when there's no points column. */
+  withPoints?: boolean;
 }) {
+  const place =
+    viewer.rank === null
+      ? "You're not ranked yet"
+      : total !== undefined
+        ? `You're ${ordinal(viewer.rank)} of ${total.toLocaleString()}`
+        : `You're ${ordinal(viewer.rank)}`;
   return (
     <span className="min-w-0 flex-1">
       <span className="block truncate text-sm font-semibold text-foreground">
-        {viewer.rank === null
-          ? "You're not on a streak"
-          : total !== undefined
-            ? `You're ${ordinal(viewer.rank)} of ${total.toLocaleString()}`
-            : `You're ${ordinal(viewer.rank)}`}
+        {place}
+        {withPoints && viewer.rank !== null && (
+          <span className="font-medium text-muted-foreground">
+            {" · "}
+            {viewer.points.total.toLocaleString()} pts
+          </span>
+        )}
       </span>
-      <span className="block truncate text-xs text-muted-foreground">
-        {viewer.rank !== null
-          ? lastReadLabel(viewer)
-          : "Log today's reading to get ranked"}
-      </span>
+      {viewer.rank === null ? (
+        <span className="block truncate text-xs text-muted-foreground">
+          Log a day of reading to earn points
+        </span>
+      ) : (
+        <StatChips entry={viewer} singleLine className="mt-0.5" />
+      )}
     </span>
   );
 }
@@ -338,18 +528,16 @@ function YourStanding({ data }: { data: LeaderboardData }) {
       <RankBadge rank={viewer.rank} />
       <Avatar entry={viewer} size={36} />
       <ViewerSummary viewer={viewer} total={data.total} />
-      {viewer.rank !== null && (
-        <StreakCount days={viewer.streakDays} className="shrink-0 text-sm" />
-      )}
+      <PointsTotal total={viewer.points.total} />
       <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
     </Link>
   );
 }
 
 /**
- * The three readers with the longest active streaks, the signed-in reader's
- * own place, and a link to the full leaderboard. Renders nothing until some
- * reader shares a public book.
+ * The three highest-ranked readers with what earned them their place, the
+ * signed-in reader's own place, and links to the full leaderboard and its
+ * explanation. Renders nothing until some reader shares a public book.
  */
 export function TopReaders({ className }: { className?: string }) {
   const { data, isPending } = useStreakLeaderboard(3);
@@ -377,7 +565,13 @@ export function TopReaders({ className }: { className?: string }) {
             Top readers
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-            Longest reading streaks going right now
+            Ranked by current streak, longest streak and pages read.{" "}
+            <Link
+              href={`/leaderboard#${HOW_RANKING_WORKS_ID}`}
+              className="font-medium text-primary underline-offset-2 hover:underline"
+            >
+              How it works
+            </Link>
           </p>
         </div>
         <Link
@@ -393,7 +587,8 @@ export function TopReaders({ className }: { className?: string }) {
           <Podium entries={podium} />
         ) : (
           <p className="rounded-lg bg-muted/50 px-4 py-6 text-center text-sm text-muted-foreground">
-            Nobody is on a streak right now. Read today to take the top spot.
+            Nobody has earned points yet. Log a day of reading to take the top
+            spot.
           </p>
         )}
       </div>
@@ -405,6 +600,41 @@ export function TopReaders({ className }: { className?: string }) {
 /* ------------------------------------------------------------------ */
 /* /leaderboard                                                        */
 /* ------------------------------------------------------------------ */
+
+/** Column layout for sm+ rows and their header. */
+const TABLE_COLUMNS =
+  "sm:grid sm:grid-cols-[1.5rem_minmax(0,1fr)_6.5rem_6.5rem_6.5rem_4.5rem] sm:gap-4";
+
+/** One stat cell on sm+: the value and the points it earned. */
+function StatCell({
+  entry,
+  statKey,
+  points,
+}: {
+  entry: LeaderboardEntry;
+  statKey: StatKey;
+  points: number;
+}) {
+  const stat = STATS[statKey];
+  const Icon = stat.icon;
+  const muted = statKey === "currentStreak" && entry.currentStreak === 0;
+  return (
+    <span className="hidden text-right tabular-nums sm:block">
+      <span
+        className={cn(
+          "inline-flex items-center gap-1 text-sm",
+          muted ? "text-muted-foreground" : "font-semibold text-foreground"
+        )}
+      >
+        <Icon className={cn("h-3.5 w-3.5", muted ? "opacity-60" : stat.iconClass)} />
+        {statValue(entry, statKey)}
+      </span>
+      <span className="block text-[11px] text-muted-foreground">
+        +{points.toLocaleString()} pts
+      </span>
+    </span>
+  );
+}
 
 function LeaderboardRow({
   entry,
@@ -419,29 +649,52 @@ function LeaderboardRow({
       id={entry.isViewer ? VIEWER_ROW_ID : undefined}
       ref={entry.isViewer ? viewerRef : undefined}
       className={cn(
-        "flex scroll-mt-24 items-center gap-3 px-3 py-3 transition-colors hover:bg-muted/60 sm:px-4",
+        "flex scroll-mt-24 items-center gap-3 px-3 py-3 transition-colors hover:bg-muted/60 sm:items-center sm:px-4",
+        TABLE_COLUMNS,
         entry.isViewer && "bg-primary/[0.06] dark:bg-primary/[0.09]"
       )}
     >
       <RankBadge rank={entry.rank} />
-      <Avatar entry={entry} size={40} />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          <span className="truncate text-sm font-semibold text-foreground">
-            {entry.name}
+      <span className="flex min-w-0 flex-1 items-center gap-3">
+        <Avatar entry={entry} size={40} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-sm font-semibold text-foreground">
+              {entry.name}
+            </span>
+            {entry.isViewer && <YouPill />}
           </span>
-          {entry.isViewer && <YouPill />}
-        </span>
-        <span className="block truncate text-xs text-muted-foreground">
-          {lastReadLabel(entry)}
-          <span className="hidden sm:inline">
-            {" · "}
+          {/* Mobile: the three stats under the name. */}
+          <StatChips entry={entry} className="mt-0.5 sm:hidden" />
+          <span className="hidden truncate text-xs text-muted-foreground sm:block">
             {plural(entry.publicBooks, "public book")}
           </span>
         </span>
       </span>
-      <StreakCount days={entry.streakDays} className="shrink-0 text-sm" />
+      <StatCell entry={entry} statKey="currentStreak" points={entry.points.currentStreak} />
+      <StatCell entry={entry} statKey="longestStreak" points={entry.points.longestStreak} />
+      <StatCell entry={entry} statKey="pages" points={entry.points.pages} />
+      <PointsTotal total={entry.points.total} />
     </Link>
+  );
+}
+
+function TableHeader() {
+  return (
+    <div
+      className={cn(
+        "hidden border-b border-border bg-muted/40 px-4 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground sm:grid",
+        TABLE_COLUMNS
+      )}
+      aria-hidden
+    >
+      <span>#</span>
+      <span>Reader</span>
+      <span className="text-right">{STATS.currentStreak.label}</span>
+      <span className="text-right">{STATS.longestStreak.label}</span>
+      <span className="text-right">{STATS.pages.label}</span>
+      <span className="text-right">Points</span>
+    </div>
   );
 }
 
@@ -483,10 +736,11 @@ function scrollToViewerRow(node: HTMLElement) {
 }
 
 /**
- * Everyone who shares a public book: a podium for the top three streaks, then
- * the rest of the streaks, then readers taking a break. Loads 20 at a time.
- * A signed-in reader's own row stays pinned to the bottom of the screen until
- * it scrolls into view, with a button to jump to it.
+ * Everyone who shares a public book, ranked by points: a podium for the top
+ * three, then a table showing each reader's current streak, longest streak
+ * and pages, and the points each earned. Loads 20 at a time. A signed-in
+ * reader's own row stays pinned to the bottom of the screen until it scrolls
+ * into view, with a button to jump to it.
  */
 export function Leaderboard() {
   // Arriving from "You're 12th" on Discover (/leaderboard#leaderboard-you)
@@ -552,13 +806,13 @@ export function Leaderboard() {
     return (
       <Card className="flex flex-col items-center p-8 text-center sm:p-12">
         <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-          <Flame className="h-6 w-6 text-muted-foreground" />
+          <Trophy className="h-6 w-6 text-muted-foreground" />
         </span>
         <p className="mt-3 text-base font-semibold text-foreground">
           No readers yet
         </p>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          Make one of your books public and mark a day as read to appear here.
+          Make one of your books public and log a day of reading to appear here.
         </p>
       </Card>
     );
@@ -566,7 +820,7 @@ export function Leaderboard() {
 
   const podium = data.entries.filter((entry) => entry.rank !== null).slice(0, 3);
   const rest = data.entries.slice(podium.length);
-  const firstOffStreak = rest.findIndex((entry) => entry.rank === null);
+  const firstUnranked = rest.findIndex((entry) => entry.rank === null);
 
   return (
     <>
@@ -600,17 +854,20 @@ export function Leaderboard() {
       )}
 
       {rest.length > 0 && (
-        <Card className="divide-y divide-border overflow-hidden">
-          {rest.map((entry, index) => (
-            <div key={entry.slug}>
-              {index === firstOffStreak && (
-                <p className="bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground sm:px-4">
-                  Not on a streak right now
-                </p>
-              )}
-              <LeaderboardRow entry={entry} viewerRef={setViewerNode} />
-            </div>
-          ))}
+        <Card className="overflow-hidden">
+          <TableHeader />
+          <div className="divide-y divide-border">
+            {rest.map((entry, index) => (
+              <div key={entry.slug}>
+                {index === firstUnranked && (
+                  <p className="bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground sm:px-4">
+                    No points yet
+                  </p>
+                )}
+                <LeaderboardRow entry={entry} viewerRef={setViewerNode} />
+              </div>
+            ))}
+          </div>
         </Card>
       )}
 
@@ -642,13 +899,7 @@ export function Leaderboard() {
           <div className="flex items-center gap-3 rounded-xl border border-primary/30 bg-card/95 px-3 py-2.5 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-card/85 sm:px-4">
             <RankBadge rank={viewer.rank} />
             <Avatar entry={viewer} size={36} />
-            <ViewerSummary viewer={viewer} />
-            {viewer.rank !== null && (
-              <StreakCount
-                days={viewer.streakDays}
-                className="hidden shrink-0 text-sm min-[400px]:inline-flex"
-              />
-            )}
+            <ViewerSummary viewer={viewer} withPoints />
             <Button
               size="sm"
               variant="secondary"

@@ -1,11 +1,15 @@
 /**
- * Current-streak counting that reads sessions newest-first and stops at the
- * first gap, so the leaderboard only touches the days a streak covers instead
- * of a reader's whole history.
+ * Reading-streak stats and leaderboard points.
  *
- * Same rules as getStreaks() in lib/readingActivity.ts, which the profile and
- * dashboard use: a day counts when any book was marked read (and not missed),
- * and a streak stays alive through today when today hasn't been logged yet.
+ * Same streak rules as getStreaks() in lib/readingActivity.ts, which the
+ * profile and dashboard use: a day counts when any book was marked read (and
+ * not missed), and a current streak stays alive through today when today
+ * hasn't been logged yet.
+ *
+ * The leaderboard stores a small summary per reader (see convex/readerStats.ts)
+ * instead of reading everyone's history on every visit: the longest streak,
+ * the last day read and the length of the run ending on that day. The current
+ * streak is worked out from that summary and the viewer's own date.
  */
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -21,79 +25,104 @@ export function isDateKey(value: string): boolean {
   );
 }
 
-/** The calendar day before a yyyy-MM-dd key. */
-export function previousDateKey(key: string): string {
+function shiftDateKey(key: string, days: number): string {
   const [y, m, d] = key.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
-export type StreakSession = {
-  date: string;
-  /** True when this session marks a day the reader actually read. */
-  counts: boolean;
-};
+/** The calendar day before a yyyy-MM-dd key. */
+export const previousDateKey = (key: string) => shiftDateKey(key, -1);
+/** The calendar day after a yyyy-MM-dd key. */
+export const nextDateKey = (key: string) => shiftDateKey(key, 1);
 
-export type RecentReading = {
-  /** Current streak length; 0 when the reader isn't on one. */
-  days: number;
-  /** Whether today is already logged (otherwise the streak runs to yesterday). */
-  readToday: boolean;
-  /**
-   * Most recent day with reading, or null when none was found. For readers
-   * off a streak the search gives up after `maxLookback` sessions, since
-   * every planned day has a session whether or not it was read.
-   */
+export type ReadDaysSummary = {
+  longestStreak: number;
+  /** Most recent day with reading, or null when nothing was read. */
   lastReadDate: string | null;
+  /** Consecutive read days ending on `lastReadDate`. */
+  lastRunLength: number;
 };
 
 /**
- * `sessions` must be ordered by date, newest first, and hold no dates after
- * `today`. Accepts any iterable (sync or async) so a Convex index query can be
- * streamed in and abandoned as soon as the answer is known.
+ * Summarizes the days a reader read (yyyy-MM-dd, any order, duplicates fine).
+ * Days after `latestDate` are ignored, so days marked ahead of time don't
+ * count before they happen.
  */
-export async function summarizeRecentReading(
-  sessions: Iterable<StreakSession> | AsyncIterable<StreakSession>,
-  today: string,
-  { maxLookback = 60 }: { maxLookback?: number } = {}
-): Promise<RecentReading> {
-  const yesterday = previousDateKey(today);
-  let expected = today;
-  let days = 0;
-  let readToday = false;
-  let lastReadDate: string | null = null;
-  let onStreak = true;
-  let lookedBack = 0;
+export function summarizeReadDays(
+  dates: Iterable<string>,
+  latestDate: string
+): ReadDaysSummary {
+  const sorted = Array.from(new Set(dates))
+    .filter((date) => date <= latestDate)
+    .sort();
 
-  for await (const session of sessions) {
-    if (onStreak) {
-      // Another session on a day already counted.
-      if (session.date > expected) continue;
-      if (session.date < expected) {
-        // Nothing read today yet: the streak may still run up to yesterday.
-        if (days === 0 && expected === today) expected = yesterday;
-        // Every session for the expected day has passed without a read day.
-        if (session.date < expected) {
-          if (days > 0) break;
-          onStreak = false;
-        }
-      }
-      if (onStreak) {
-        if (!session.counts) continue;
-        if (days === 0) lastReadDate = session.date;
-        days++;
-        if (expected === today) readToday = true;
-        expected = previousDateKey(expected);
-        continue;
-      }
-    }
-
-    // Off a streak: the first read session is the last day they read.
-    if (session.counts) {
-      lastReadDate = session.date;
-      break;
-    }
-    if (++lookedBack >= maxLookback) break;
+  let longestStreak = 0;
+  let run = 0;
+  let previous: string | null = null;
+  for (const date of sorted) {
+    run = previous !== null && nextDateKey(previous) === date ? run + 1 : 1;
+    longestStreak = Math.max(longestStreak, run);
+    previous = date;
   }
 
-  return { days, readToday, lastReadDate };
+  return { longestStreak, lastReadDate: previous, lastRunLength: run };
+}
+
+export type CurrentStreak = {
+  days: number;
+  /** Whether the reader has logged reading today (by the viewer's date). */
+  readToday: boolean;
+};
+
+/**
+ * The current streak as of the viewer's `today`: the run ending on the last
+ * read day, if that day is today or yesterday. A last read day after `today`
+ * means the reader is in a time zone ahead of the viewer's, so it counts as
+ * read today.
+ */
+export function currentStreakFor(
+  summary: Pick<ReadDaysSummary, "lastReadDate" | "lastRunLength">,
+  today: string
+): CurrentStreak {
+  const { lastReadDate, lastRunLength } = summary;
+  if (!lastReadDate) return { days: 0, readToday: false };
+  if (lastReadDate >= today) return { days: lastRunLength, readToday: true };
+  if (lastReadDate === previousDateKey(today)) {
+    return { days: lastRunLength, readToday: false };
+  }
+  return { days: 0, readToday: false };
+}
+
+/** How leaderboard points are earned. Shown to readers on the leaderboard. */
+export const POINTS = {
+  perCurrentStreakDay: 10,
+  perLongestStreakDay: 5,
+  pagesPerPoint: 20,
+} as const;
+
+export type PointsBreakdown = {
+  currentStreak: number;
+  longestStreak: number;
+  pages: number;
+  total: number;
+};
+
+export function leaderboardPoints({
+  currentStreak,
+  longestStreak,
+  pagesRead,
+}: {
+  currentStreak: number;
+  longestStreak: number;
+  pagesRead: number;
+}): PointsBreakdown {
+  const current = currentStreak * POINTS.perCurrentStreakDay;
+  const longest = longestStreak * POINTS.perLongestStreakDay;
+  const pages = Math.floor(pagesRead / POINTS.pagesPerPoint);
+  return {
+    currentStreak: current,
+    longestStreak: longest,
+    pages,
+    total: current + longest + pages,
+  };
 }

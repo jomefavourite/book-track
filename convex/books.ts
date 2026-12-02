@@ -18,6 +18,7 @@ import {
 import { normalizeTagKey, sanitizeTags } from "../lib/bookTags";
 import { registerUserTags } from "./userTags";
 import { getClerkId, requireClerkId } from "./authHelpers";
+import { scheduleReaderStatsRefresh } from "./readerStats";
 
 /**
  * Look up the profile slug (username) for each book owner, so links can use
@@ -356,6 +357,7 @@ export const updateBook = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    await scheduleReaderStatsRefresh(ctx, userId);
 
     const updates: {
       name?: string;
@@ -605,6 +607,7 @@ export const markBookCompleted = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    await scheduleReaderStatsRefresh(ctx, userId);
 
     if (book.markedCompleteAt != null) {
       return;
@@ -629,6 +632,7 @@ export const clearMarkedComplete = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    await scheduleReaderStatsRefresh(ctx, userId);
 
     if (book.markedCompleteAt == null) {
       return;
@@ -663,6 +667,7 @@ export const resetBook = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    await scheduleReaderStatsRefresh(ctx, userId);
 
     const newGeneration = (book.resetGeneration ?? 0) + 1;
 
@@ -769,6 +774,7 @@ export const deleteBook = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    await scheduleReaderStatsRefresh(ctx, userId);
 
     // A community book that is still actively being read can't be deleted.
     if (book.communityBookId) {

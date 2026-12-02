@@ -25,6 +25,7 @@ import type * as dateUtils from "../dateUtils.js";
 import type * as dayBehavior from "../dayBehavior.js";
 import type * as http from "../http.js";
 import type * as leaderboard from "../leaderboard.js";
+import type * as readerStats from "../readerStats.js";
 import type * as readingPlans from "../readingPlans.js";
 import type * as readingSessions from "../readingSessions.js";
 import type * as reminders from "../reminders.js";
@@ -56,6 +57,7 @@ declare const fullApi: ApiFromModules<{
   dayBehavior: typeof dayBehavior;
   http: typeof http;
   leaderboard: typeof leaderboard;
+  readerStats: typeof readerStats;
   readingPlans: typeof readingPlans;
   readingSessions: typeof readingSessions;
   reminders: typeof reminders;

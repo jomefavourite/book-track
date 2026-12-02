@@ -1,99 +1,128 @@
 import { describe, expect, it } from "vitest";
 import {
-  summarizeRecentReading,
+  currentStreakFor,
   isDateKey,
+  leaderboardPoints,
+  nextDateKey,
   previousDateKey,
-  type StreakSession,
+  summarizeReadDays,
 } from "./readingStreak";
 
-const read = (date: string): StreakSession => ({ date, counts: true });
-const unread = (date: string): StreakSession => ({ date, counts: false });
 const TODAY = "2026-12-02";
 
-describe("previousDateKey", () => {
-  it("crosses month and year boundaries", () => {
+describe("date keys", () => {
+  it("cross month and year boundaries", () => {
     expect(previousDateKey("2026-03-01")).toBe("2026-02-28");
     expect(previousDateKey("2026-01-01")).toBe("2025-12-31");
+    expect(nextDateKey("2025-12-31")).toBe("2026-01-01");
   });
-});
 
-describe("isDateKey", () => {
-  it("rejects malformed or impossible dates", () => {
+  it("reject malformed or impossible dates", () => {
     expect(isDateKey("2026-12-02")).toBe(true);
     expect(isDateKey("2026-2-02")).toBe(false);
     expect(isDateKey("2026-02-30")).toBe(false);
   });
 });
 
-describe("summarizeRecentReading", () => {
-  it("counts consecutive read days ending today", async () => {
-    const streak = await summarizeRecentReading(
-      [read("2026-12-02"), read("2026-12-01"), read("2026-11-30"), read("2026-11-28")],
+describe("summarizeReadDays", () => {
+  it("finds the longest run and the run ending on the last read day", () => {
+    const summary = summarizeReadDays(
+      [
+        "2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04",
+        "2026-11-20",
+        "2026-11-30", "2026-12-01",
+      ],
       TODAY
     );
-    expect(streak).toEqual({ days: 3, readToday: true, lastReadDate: "2026-12-02" });
+    expect(summary).toEqual({
+      longestStreak: 4,
+      lastReadDate: "2026-12-01",
+      lastRunLength: 2,
+    });
   });
 
-  it("keeps the streak alive when today isn't logged yet", async () => {
-    const streak = await summarizeRecentReading(
-      [unread("2026-12-02"), read("2026-12-01"), read("2026-11-30")],
+  it("counts a day once however many books were read", () => {
+    const summary = summarizeReadDays(
+      ["2026-12-01", "2026-12-01", "2026-12-02", "2026-12-02"],
       TODAY
     );
-    expect(streak).toEqual({ days: 2, readToday: false, lastReadDate: "2026-12-01" });
+    expect(summary).toEqual({
+      longestStreak: 2,
+      lastReadDate: "2026-12-02",
+      lastRunLength: 2,
+    });
   });
 
-  it("is zero after a missed day, keeping the last read day", async () => {
-    const streak = await summarizeRecentReading(
-      [unread("2026-12-01"), read("2026-11-30"), read("2026-11-29")],
+  it("ignores days after the latest date", () => {
+    const summary = summarizeReadDays(["2026-12-02", "2026-12-05"], TODAY);
+    expect(summary.lastReadDate).toBe("2026-12-02");
+  });
+
+  it("handles a reader who never read", () => {
+    expect(summarizeReadDays([], TODAY)).toEqual({
+      longestStreak: 0,
+      lastReadDate: null,
+      lastRunLength: 0,
+    });
+  });
+
+  it("matches across a year boundary", () => {
+    const summary = summarizeReadDays(
+      ["2025-12-30", "2025-12-31", "2026-01-01"],
       TODAY
     );
-    expect(streak).toEqual({ days: 0, readToday: false, lastReadDate: "2026-11-30" });
+    expect(summary.longestStreak).toBe(3);
+  });
+});
+
+describe("currentStreakFor", () => {
+  it("counts the run when the last read day is today", () => {
+    expect(
+      currentStreakFor({ lastReadDate: TODAY, lastRunLength: 5 }, TODAY)
+    ).toEqual({ days: 5, readToday: true });
   });
 
-  it("gives up looking for the last read day after maxLookback sessions", async () => {
-    const streak = await summarizeRecentReading(
-      [unread("2026-12-01"), unread("2026-11-30"), unread("2026-11-29"), read("2026-11-28")],
-      TODAY,
-      { maxLookback: 2 }
-    );
-    expect(streak).toEqual({ days: 0, readToday: false, lastReadDate: null });
+  it("keeps the streak alive when today isn't logged yet", () => {
+    expect(
+      currentStreakFor({ lastReadDate: "2026-12-01", lastRunLength: 5 }, TODAY)
+    ).toEqual({ days: 5, readToday: false });
   });
 
-  it("has no last read day when nothing was ever read", async () => {
-    const streak = await summarizeRecentReading([], TODAY);
-    expect(streak).toEqual({ days: 0, readToday: false, lastReadDate: null });
+  it("is zero after a missed day", () => {
+    expect(
+      currentStreakFor({ lastReadDate: "2026-11-30", lastRunLength: 5 }, TODAY)
+    ).toEqual({ days: 0, readToday: false });
   });
 
-  it("counts a day once however many books were read", async () => {
-    const streak = await summarizeRecentReading(
-      [unread("2026-12-02"), read("2026-12-02"), read("2026-12-02"), read("2026-12-01")],
-      TODAY
-    );
-    expect(streak).toMatchObject({ days: 2, readToday: true });
+  it("treats a reader ahead in time zone as having read today", () => {
+    expect(
+      currentStreakFor({ lastReadDate: "2026-12-03", lastRunLength: 3 }, TODAY)
+    ).toEqual({ days: 3, readToday: true });
   });
 
-  it("ends at a day with only unread sessions", async () => {
-    const streak = await summarizeRecentReading(
-      [read("2026-12-02"), unread("2026-12-01"), read("2026-11-30")],
-      TODAY
-    );
-    expect(streak.days).toBe(1);
+  it("is zero for a reader who never read", () => {
+    expect(
+      currentStreakFor({ lastReadDate: null, lastRunLength: 0 }, TODAY).days
+    ).toBe(0);
+  });
+});
+
+describe("leaderboardPoints", () => {
+  it("weights current streak days most, then longest streak, then pages", () => {
+    expect(
+      leaderboardPoints({ currentStreak: 109, longestStreak: 115, pagesRead: 5614 })
+    ).toEqual({ currentStreak: 1090, longestStreak: 575, pages: 280, total: 1945 });
   });
 
-  it("stops reading the stream once the streak ends", async () => {
-    let pulled = 0;
-    async function* sessions() {
-      for (const session of [
-        read("2026-12-02"),
-        read("2026-11-29"),
-        read("2026-11-28"),
-        read("2026-11-27"),
-      ]) {
-        pulled++;
-        yield session;
-      }
-    }
-    await summarizeRecentReading(sessions(), TODAY);
-    expect(pulled).toBe(2);
+  it("keeps credit for a lost streak", () => {
+    expect(
+      leaderboardPoints({ currentStreak: 0, longestStreak: 35, pagesRead: 553 }).total
+    ).toBe(175 + 27);
+  });
+
+  it("only counts whole points for pages", () => {
+    expect(
+      leaderboardPoints({ currentStreak: 0, longestStreak: 0, pagesRead: 19 }).total
+    ).toBe(0);
   });
 });
