@@ -23,12 +23,14 @@ export default function LoadMoreOnScroll({
   loadMore,
   pageSize,
   loadedCount,
+  loadingLabel = "Loading more books…",
 }: {
   status: PaginationStatus;
   loadMore: (numItems: number) => void;
   pageSize: number;
   /** How many matching items are loaded so far */
   loadedCount: number;
+  loadingLabel?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(false);
@@ -59,7 +61,7 @@ export default function LoadMoreOnScroll({
       {status === "LoadingMore" ? (
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading more books…
+          {loadingLabel}
         </span>
       ) : (
         <Button variant="outline" size="sm" onClick={() => loadMore(pageSize)}>

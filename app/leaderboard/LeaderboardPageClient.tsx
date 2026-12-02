@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ChevronLeft, Trophy } from "lucide-react";
 import Navigation from "@/components/Navigation";
-import { LeaderboardList } from "@/components/StreakLeaderboard";
+import { Leaderboard } from "@/components/StreakLeaderboard";
 
 export default function LeaderboardPageClient() {
   return (
@@ -23,11 +23,11 @@ export default function LeaderboardPageClient() {
             Leaderboard
           </h1>
           <p className="mt-1 text-sm text-muted-foreground sm:text-base">
-            Readers on a reading streak right now, longest first. Readers who
-            share at least one public book appear here.
+            Everyone who shares a public book, ranked by their current reading
+            streak.
           </p>
         </div>
-        <LeaderboardList />
+        <Leaderboard />
       </main>
     </>
   );

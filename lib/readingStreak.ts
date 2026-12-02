@@ -33,40 +33,67 @@ export type StreakSession = {
   counts: boolean;
 };
 
-export type CurrentStreak = {
+export type RecentReading = {
+  /** Current streak length; 0 when the reader isn't on one. */
   days: number;
   /** Whether today is already logged (otherwise the streak runs to yesterday). */
   readToday: boolean;
+  /**
+   * Most recent day with reading, or null when none was found. For readers
+   * off a streak the search gives up after `maxLookback` sessions, since
+   * every planned day has a session whether or not it was read.
+   */
+  lastReadDate: string | null;
 };
 
 /**
  * `sessions` must be ordered by date, newest first, and hold no dates after
  * `today`. Accepts any iterable (sync or async) so a Convex index query can be
- * streamed in and abandoned as soon as the streak ends.
+ * streamed in and abandoned as soon as the answer is known.
  */
-export async function countCurrentStreak(
+export async function summarizeRecentReading(
   sessions: Iterable<StreakSession> | AsyncIterable<StreakSession>,
-  today: string
-): Promise<CurrentStreak> {
+  today: string,
+  { maxLookback = 60 }: { maxLookback?: number } = {}
+): Promise<RecentReading> {
   const yesterday = previousDateKey(today);
   let expected = today;
   let days = 0;
   let readToday = false;
+  let lastReadDate: string | null = null;
+  let onStreak = true;
+  let lookedBack = 0;
 
   for await (const session of sessions) {
-    // Another session on a day already counted.
-    if (session.date > expected) continue;
-    if (session.date < expected) {
-      // Nothing read today yet: the streak may still run up to yesterday.
-      if (days === 0 && expected === today) expected = yesterday;
-      // Every session for the expected day has passed without a read day.
-      if (session.date < expected) break;
+    if (onStreak) {
+      // Another session on a day already counted.
+      if (session.date > expected) continue;
+      if (session.date < expected) {
+        // Nothing read today yet: the streak may still run up to yesterday.
+        if (days === 0 && expected === today) expected = yesterday;
+        // Every session for the expected day has passed without a read day.
+        if (session.date < expected) {
+          if (days > 0) break;
+          onStreak = false;
+        }
+      }
+      if (onStreak) {
+        if (!session.counts) continue;
+        if (days === 0) lastReadDate = session.date;
+        days++;
+        if (expected === today) readToday = true;
+        expected = previousDateKey(expected);
+        continue;
+      }
     }
-    if (!session.counts) continue;
-    days++;
-    if (expected === today) readToday = true;
-    expected = previousDateKey(expected);
+
+    // Off a streak: the first read session is the last day they read.
+    if (session.counts) {
+      lastReadDate = session.date;
+      break;
+    }
+    if (++lookedBack >= maxLookback) break;
   }
 
-  return { days, readToday };
+  return { days, readToday, lastReadDate };
 }
