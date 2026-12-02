@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import PublicBookCard from "@/components/PublicBookCard";
 import LoadMoreOnScroll from "@/components/LoadMoreOnScroll";
+import { TopReaders } from "@/components/StreakLeaderboard";
 import {
   BookGridSkeleton,
   DiscoverHeading,
@@ -131,6 +132,9 @@ export default function PublicBooksPage() {
             </Card>
           )
         )}
+
+        {/* Longest active reading streaks, linking to /leaderboard. */}
+        <TopReaders className="mb-6" />
 
         {/* Search + status filters */}
         {hasAnyBooks && (
