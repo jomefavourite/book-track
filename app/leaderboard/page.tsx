@@ -5,7 +5,7 @@ import { createPageMetadata } from "@/lib/metadata";
 export const metadata: Metadata = createPageMetadata({
   title: "Reading Streak Leaderboard",
   description:
-    "Readers with the longest reading streaks going right now on BookTrackr.",
+    "Every BookTrackr reader who shares a public book, ranked by their current reading streak.",
   path: "/leaderboard",
 });
 

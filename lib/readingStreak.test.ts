@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  countCurrentStreak,
+  summarizeRecentReading,
   isDateKey,
   previousDateKey,
   type StreakSession,
@@ -25,41 +25,55 @@ describe("isDateKey", () => {
   });
 });
 
-describe("countCurrentStreak", () => {
+describe("summarizeRecentReading", () => {
   it("counts consecutive read days ending today", async () => {
-    const streak = await countCurrentStreak(
+    const streak = await summarizeRecentReading(
       [read("2026-12-02"), read("2026-12-01"), read("2026-11-30"), read("2026-11-28")],
       TODAY
     );
-    expect(streak).toEqual({ days: 3, readToday: true });
+    expect(streak).toEqual({ days: 3, readToday: true, lastReadDate: "2026-12-02" });
   });
 
   it("keeps the streak alive when today isn't logged yet", async () => {
-    const streak = await countCurrentStreak(
+    const streak = await summarizeRecentReading(
       [unread("2026-12-02"), read("2026-12-01"), read("2026-11-30")],
       TODAY
     );
-    expect(streak).toEqual({ days: 2, readToday: false });
+    expect(streak).toEqual({ days: 2, readToday: false, lastReadDate: "2026-12-01" });
   });
 
-  it("is zero after a missed day", async () => {
-    const streak = await countCurrentStreak(
-      [read("2026-11-30"), read("2026-11-29")],
+  it("is zero after a missed day, keeping the last read day", async () => {
+    const streak = await summarizeRecentReading(
+      [unread("2026-12-01"), read("2026-11-30"), read("2026-11-29")],
       TODAY
     );
-    expect(streak.days).toBe(0);
+    expect(streak).toEqual({ days: 0, readToday: false, lastReadDate: "2026-11-30" });
+  });
+
+  it("gives up looking for the last read day after maxLookback sessions", async () => {
+    const streak = await summarizeRecentReading(
+      [unread("2026-12-01"), unread("2026-11-30"), unread("2026-11-29"), read("2026-11-28")],
+      TODAY,
+      { maxLookback: 2 }
+    );
+    expect(streak).toEqual({ days: 0, readToday: false, lastReadDate: null });
+  });
+
+  it("has no last read day when nothing was ever read", async () => {
+    const streak = await summarizeRecentReading([], TODAY);
+    expect(streak).toEqual({ days: 0, readToday: false, lastReadDate: null });
   });
 
   it("counts a day once however many books were read", async () => {
-    const streak = await countCurrentStreak(
+    const streak = await summarizeRecentReading(
       [unread("2026-12-02"), read("2026-12-02"), read("2026-12-02"), read("2026-12-01")],
       TODAY
     );
-    expect(streak).toEqual({ days: 2, readToday: true });
+    expect(streak).toMatchObject({ days: 2, readToday: true });
   });
 
   it("ends at a day with only unread sessions", async () => {
-    const streak = await countCurrentStreak(
+    const streak = await summarizeRecentReading(
       [read("2026-12-02"), unread("2026-12-01"), read("2026-11-30")],
       TODAY
     );
@@ -79,7 +93,7 @@ describe("countCurrentStreak", () => {
         yield session;
       }
     }
-    await countCurrentStreak(sessions(), TODAY);
+    await summarizeRecentReading(sessions(), TODAY);
     expect(pulled).toBe(2);
   });
 });
