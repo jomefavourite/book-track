@@ -80,22 +80,24 @@ export function Marquee({
 }
 
 const AVATAR_SHADES = [
-  "bg-foreground text-background",
-  "bg-muted-foreground text-background",
-  "bg-muted text-foreground",
-  "bg-secondary text-secondary-foreground border border-border",
-  "bg-foreground/80 text-background",
+  "bg-coral text-background",
+  "bg-leaf text-background",
+  "bg-sky text-background",
+  "bg-sun text-night",
+  "bg-grape text-background",
 ];
 
-/** Overlapping initials avatars in grayscale shades. */
+/** Overlapping initials avatars, one palette colour each. */
 export function AvatarStack({
   people,
   size = "md",
   className = "",
+  ringClassName = "ring-background",
 }: {
   people: string[];
   size?: "sm" | "md";
   className?: string;
+  ringClassName?: string;
 }) {
   const dims = size === "sm" ? "h-6 w-6 text-[9px]" : "h-8 w-8 text-[11px]";
   return (
@@ -103,7 +105,7 @@ export function AvatarStack({
       {people.map((initials, i) => (
         <span
           key={`${initials}-${i}`}
-          className={`${dims} ${AVATAR_SHADES[i % AVATAR_SHADES.length]} flex items-center justify-center rounded-full font-semibold ring-2 ring-background`}
+          className={`${dims} ${AVATAR_SHADES[i % AVATAR_SHADES.length]} flex items-center justify-center rounded-full font-semibold ring-2 ${ringClassName}`}
         >
           {initials}
         </span>

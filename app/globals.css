@@ -59,6 +59,57 @@
   --chart-5: oklch(0.645 0.246 16.439);
 }
 
+/* Expressive palette (landing page and marketing surfaces).
+   Each hue has: base (fills, bars, icons), -soft (tinted surfaces) and
+   -ink (readable text/icons on the soft surface). */
+:root {
+  --coral: oklch(0.6 0.2 32);
+  --coral-foreground: oklch(0.99 0.01 60);
+  --coral-soft: oklch(0.955 0.03 45);
+  --coral-ink: oklch(0.48 0.17 32);
+  --sun: oklch(0.83 0.16 82);
+  --sun-soft: oklch(0.97 0.05 92);
+  --sun-ink: oklch(0.5 0.11 65);
+  --leaf: oklch(0.62 0.14 162);
+  --leaf-soft: oklch(0.955 0.035 165);
+  --leaf-ink: oklch(0.44 0.1 165);
+  --sky: oklch(0.64 0.14 242);
+  --sky-soft: oklch(0.955 0.025 240);
+  --sky-ink: oklch(0.45 0.14 250);
+  --grape: oklch(0.55 0.2 292);
+  --grape-soft: oklch(0.955 0.03 295);
+  --grape-ink: oklch(0.44 0.19 290);
+  --rose: oklch(0.65 0.19 358);
+  --rose-soft: oklch(0.955 0.03 355);
+  --rose-ink: oklch(0.48 0.17 0);
+  --night: oklch(0.25 0.09 285);
+  --night-foreground: oklch(0.97 0.015 290);
+}
+
+.dark {
+  --coral: oklch(0.72 0.17 38);
+  --coral-foreground: oklch(0.2 0.04 30);
+  --coral-soft: oklch(0.29 0.06 35);
+  --coral-ink: oklch(0.86 0.09 45);
+  --sun: oklch(0.86 0.15 85);
+  --sun-soft: oklch(0.3 0.05 80);
+  --sun-ink: oklch(0.9 0.11 90);
+  --leaf: oklch(0.74 0.14 165);
+  --leaf-soft: oklch(0.29 0.05 165);
+  --leaf-ink: oklch(0.87 0.09 165);
+  --sky: oklch(0.75 0.12 240);
+  --sky-soft: oklch(0.29 0.05 245);
+  --sky-ink: oklch(0.87 0.07 240);
+  --grape: oklch(0.72 0.16 292);
+  --grape-soft: oklch(0.29 0.07 292);
+  --grape-ink: oklch(0.87 0.08 292);
+  --rose: oklch(0.74 0.16 0);
+  --rose-soft: oklch(0.29 0.06 0);
+  --rose-ink: oklch(0.87 0.08 0);
+  --night: oklch(0.22 0.07 285);
+  --night-foreground: oklch(0.97 0.015 290);
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -80,6 +131,27 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-radius: var(--radius);
+  --color-coral: var(--coral);
+  --color-coral-foreground: var(--coral-foreground);
+  --color-coral-soft: var(--coral-soft);
+  --color-coral-ink: var(--coral-ink);
+  --color-sun: var(--sun);
+  --color-sun-soft: var(--sun-soft);
+  --color-sun-ink: var(--sun-ink);
+  --color-leaf: var(--leaf);
+  --color-leaf-soft: var(--leaf-soft);
+  --color-leaf-ink: var(--leaf-ink);
+  --color-sky: var(--sky);
+  --color-sky-soft: var(--sky-soft);
+  --color-sky-ink: var(--sky-ink);
+  --color-grape: var(--grape);
+  --color-grape-soft: var(--grape-soft);
+  --color-grape-ink: var(--grape-ink);
+  --color-rose: var(--rose);
+  --color-rose-soft: var(--rose-soft);
+  --color-rose-ink: var(--rose-ink);
+  --color-night: var(--night);
+  --color-night-foreground: var(--night-foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -231,6 +303,57 @@
   }
 }
 
+@keyframes landing-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.06);
+  }
+}
+
+/* Multi-hue headline text. Uses the theme-aware palette so it stays readable
+   in both light and dark mode. */
+.landing-gradient-text {
+  background-image: linear-gradient(
+    100deg,
+    var(--coral) 0%,
+    var(--rose) 45%,
+    var(--grape) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.landing-gradient-text-warm {
+  background-image: linear-gradient(100deg, var(--sun) 0%, var(--coral) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Fixed (not theme-flipped) so white text keeps its contrast in dark mode. */
+.landing-cta-gradient {
+  background-image:
+    radial-gradient(
+      120% 140% at 0% 0%,
+      oklch(0.66 0.19 45 / 0.9) 0%,
+      transparent 55%
+    ),
+    linear-gradient(
+      120deg,
+      oklch(0.58 0.2 30) 0%,
+      oklch(0.55 0.2 358) 45%,
+      oklch(0.47 0.21 292) 100%
+    );
+}
+
+.landing-blob {
+  animation: landing-drift 14s ease-in-out infinite;
+}
+
 .landing-hero-enter {
   opacity: 0;
   animation: landing-rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -300,7 +423,8 @@
   .landing-dot-on,
   .landing-wiggle,
   .landing-ring,
-  .landing-blink {
+  .landing-blink,
+  .landing-blob {
     animation: none;
   }
 
