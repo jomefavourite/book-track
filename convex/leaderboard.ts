@@ -1,28 +1,28 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
 import { getClerkId } from "./authHelpers";
 import {
+  currentStreakFor,
   isDateKey,
-  summarizeRecentReading,
-  type StreakSession,
+  leaderboardPoints,
 } from "../lib/readingStreak";
 
 const MAX_LIMIT = 200;
 
 /**
  * Every reader who shares at least one public (non-archived) book, ranked by
- * their current reading streak. Readers on a streak get a rank (equal streaks
- * share one: 1, 1, 3); the rest follow unranked, most recently read first.
+ * points (see POINTS in lib/readingStreak.ts):
+ *   current streak days × 10 + longest streak days × 5 + pages read ÷ 20.
+ * Ties go to the longer current streak, then longest streak, then pages.
+ * Readers with no points yet are listed last, unranked.
  *
- * The streak counts every book, so it matches the number on their profile.
- * `today` is the viewer's local date (yyyy-MM-dd), the same "today" the
- * profile page uses, so the two never disagree by a day.
+ * Stats come from the readerStats table (convex/readerStats.ts). Streaks and
+ * pages count every book, so they match the reader's profile. `today` is the
+ * viewer's local date, the same "today" the profile uses.
  *
- * Ranking needs every reader, so it is always computed in full; `limit` only
+ * Ranking needs every reader, so it's always computed in full; `limit` only
  * trims the list sent back. `viewer` is the signed-in reader's own entry
- * wherever it falls, so the page can show their standing without loading
- * every page.
+ * wherever it falls.
  */
 export const getStreakLeaderboard = query({
   args: { today: v.string(), limit: v.number() },
@@ -44,43 +44,43 @@ export const getStreakLeaderboard = query({
 
     const readers = await Promise.all(
       Array.from(publicBookCounts, async ([userId, publicBookCount]) => {
-        const user = await ctx.db
-          .query("users")
-          .withIndex("by_clerk_id", (q) => q.eq("clerkId", userId))
-          .unique();
+        const [user, stats] = await Promise.all([
+          ctx.db
+            .query("users")
+            .withIndex("by_clerk_id", (q) => q.eq("clerkId", userId))
+            .unique(),
+          ctx.db
+            .query("readerStats")
+            .withIndex("by_user", (q) => q.eq("userId", userId))
+            .unique(),
+        ]);
         if (!user) return null;
 
-        // Sessions of deleted books don't count, same as the profile heatmap.
-        const bookExists = new Map<Id<"books">, boolean>();
-        async function* sessions(): AsyncGenerator<StreakSession> {
-          const newestFirst = ctx.db
-            .query("readingSessions")
-            .withIndex("by_user_and_date", (q) =>
-              q.eq("userId", userId).lte("date", today)
-            )
-            .order("desc");
-          for await (const session of newestFirst) {
-            let counts = session.isRead && !session.isMissed;
-            if (counts) {
-              let exists = bookExists.get(session.bookId);
-              if (exists === undefined) {
-                exists = (await ctx.db.get(session.bookId)) !== null;
-                bookExists.set(session.bookId, exists);
-              }
-              counts = exists;
-            }
-            yield { date: session.date, counts };
-          }
-        }
-        const reading = await summarizeRecentReading(sessions(), today);
+        const current = currentStreakFor(
+          {
+            lastReadDate: stats?.lastReadDate ?? null,
+            lastRunLength: stats?.lastRunLength ?? 0,
+          },
+          today
+        );
+        const longestStreak = Math.max(stats?.longestStreak ?? 0, current.days);
+        const pagesRead = stats?.pagesRead ?? 0;
+        const points = leaderboardPoints({
+          currentStreak: current.days,
+          longestStreak,
+          pagesRead,
+        });
 
         return {
           slug: user.slug,
           name: user.name || "Reader",
           imageUrl: user.imageUrl ?? null,
-          streakDays: reading.days,
-          readToday: reading.readToday,
-          lastReadDate: reading.lastReadDate,
+          currentStreak: current.days,
+          readToday: current.readToday,
+          longestStreak,
+          pagesRead,
+          lastReadDate: stats?.lastReadDate ?? null,
+          points,
           publicBooks: publicBookCount,
           isViewer: viewerId !== null && userId === viewerId,
         };
@@ -91,19 +91,23 @@ export const getStreakLeaderboard = query({
       .filter((reader) => reader !== null)
       .sort(
         (a, b) =>
-          b.streakDays - a.streakDays ||
-          Number(b.readToday) - Number(a.readToday) ||
+          b.points.total - a.points.total ||
+          b.currentStreak - a.currentStreak ||
+          b.longestStreak - a.longestStreak ||
+          b.pagesRead - a.pagesRead ||
           (b.lastReadDate ?? "").localeCompare(a.lastReadDate ?? "") ||
           a.name.localeCompare(b.name)
       );
 
-    let previousStreak = -1;
+    // Readers with the same points share a rank (1, 1, 3).
+    let previousPoints = -1;
     let previousRank = 0;
     const ranked = sorted.map((reader, position) => {
       let rank: number | null = null;
-      if (reader.streakDays > 0) {
-        rank = reader.streakDays === previousStreak ? previousRank : position + 1;
-        previousStreak = reader.streakDays;
+      if (reader.points.total > 0) {
+        rank =
+          reader.points.total === previousPoints ? previousRank : position + 1;
+        previousPoints = reader.points.total;
         previousRank = rank;
       }
       return { ...reader, rank, position };
@@ -112,7 +116,7 @@ export const getStreakLeaderboard = query({
     return {
       entries: ranked.slice(0, limit),
       total: ranked.length,
-      onStreak: ranked.filter((reader) => reader.rank !== null).length,
+      onStreak: ranked.filter((reader) => reader.currentStreak > 0).length,
       signedIn: viewerId !== null,
       viewer: ranked.find((reader) => reader.isViewer) ?? null,
     };

@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getClerkId, requireClerkId } from "./authHelpers";
+import { deleteReaderStats } from "./readerStats";
 
 /**
  * Self-serve account deletion. Clerk identity comes from the auth token, never
@@ -115,6 +116,8 @@ export const deleteMyAccount = mutation({
     for (const grant of creatorGrants) {
       await ctx.db.delete(grant._id);
     }
+
+    await deleteReaderStats(ctx, clerkId);
 
     const user = await ctx.db
       .query("users")

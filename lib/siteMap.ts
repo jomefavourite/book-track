@@ -44,7 +44,7 @@ export const SITE_MAP_SECTIONS: SiteMapSection[] = [
       {
         path: "/leaderboard",
         title: "Reading streak leaderboard",
-        description: "Readers who share public books, ranked by reading streak.",
+        description: "Readers ranked by current streak, longest streak and pages read.",
         changeFrequency: "daily",
         priority: 0.6,
       },

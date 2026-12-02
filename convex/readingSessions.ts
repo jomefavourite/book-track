@@ -10,6 +10,7 @@ import { behaviorAllowsLogging } from "./dayBehavior";
 import { getClerkId, requireClerkId } from "./authHelpers";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { scheduleReaderStatsRefresh } from "./readerStats";
 
 async function assertLoggableDay(
   ctx: MutationCtx,
@@ -70,6 +71,7 @@ export const createSession = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    await scheduleReaderStatsRefresh(ctx, userId);
 
     // Ensure isRead and isMissed are mutually exclusive
     const isRead = args.isMissed ? false : args.isRead;
@@ -164,6 +166,7 @@ export const updateSession = mutation({
     if (session.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    await scheduleReaderStatsRefresh(ctx, userId);
 
     const book = await ctx.db.get(session.bookId);
 
@@ -298,6 +301,7 @@ export const setDaysStatus = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    await scheduleReaderStatsRefresh(ctx, userId);
     if (args.days.length > MAX_BULK_DAYS) {
       throw new Error(`You can update at most ${MAX_BULK_DAYS} days at once.`);
     }

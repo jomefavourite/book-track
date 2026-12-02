@@ -382,6 +382,23 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_user_and_date", ["userId", "date"]),
 
+  /**
+   * Per-reader summary for the leaderboard, kept up to date by
+   * convex/readerStats.ts. The current streak is derived from lastReadDate and
+   * lastRunLength with the viewer's date, so it never goes stale.
+   */
+  readerStats: defineTable({
+    userId: v.string(),
+    longestStreak: v.number(),
+    /** Most recent day with reading (yyyy-MM-dd); null when nothing was read */
+    lastReadDate: v.union(v.string(), v.null()),
+    /** Consecutive read days ending on lastReadDate */
+    lastRunLength: v.number(),
+    /** Same total as "Pages read" on the profile */
+    pagesRead: v.number(),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
+
   pushSubscriptions: defineTable({
     userId: v.id("users"),
     endpoint: v.string(),
