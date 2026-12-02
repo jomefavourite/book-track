@@ -36,7 +36,11 @@ export function isNavItemActive(
         (pathname.startsWith("/books/") && pathname !== "/books/new")
       );
     case "discover":
-      return pathname === "/public" || pathname.startsWith("/public/");
+      return (
+        pathname === "/public" ||
+        pathname.startsWith("/public/") ||
+        pathname === "/leaderboard"
+      );
     case "communities":
       return (
         pathname === "/communities" ||

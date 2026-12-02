@@ -379,7 +379,8 @@ export default defineSchema({
   })
     .index("by_book", ["bookId"])
     .index("by_book_and_date", ["bookId", "date"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_user_and_date", ["userId", "date"]),
 
   pushSubscriptions: defineTable({
     userId: v.id("users"),
