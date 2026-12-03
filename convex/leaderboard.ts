@@ -10,7 +10,7 @@ import {
 const MAX_LIMIT = 200;
 
 /**
- * Every reader who shares at least one public (non-archived) book, ranked by
+ * Every reader who shares at least one public book (archived or not), ranked by
  * points (see POINTS in lib/readingStreak.ts):
  *   current streak days × 10 + longest streak days × 5 + pages read ÷ 20.
  * Ties go to the longer current streak, then longest streak, then pages.
@@ -36,9 +36,10 @@ export const getStreakLeaderboard = query({
       .query("books")
       .withIndex("by_public", (q) => q.eq("isPublic", true))
       .collect();
+    // Archived books still count: archiving only sets a book aside from the
+    // reader's active log, and their public profile still lists it.
     const publicBookCounts = new Map<string, number>();
     for (const book of publicBooks) {
-      if (book.isArchived) continue;
       publicBookCounts.set(book.userId, (publicBookCounts.get(book.userId) ?? 0) + 1);
     }
 

@@ -448,23 +448,19 @@ function PodiumSkeleton() {
   );
 }
 
-/** "You're 12th of 45" with the reader's three stats under it. */
+/** "You're 12th" with the reader's three stats under it. */
 function ViewerSummary({
   viewer,
-  total,
   withPoints = false,
 }: {
   viewer: LeaderboardEntry;
-  total?: number;
   /** Add " · 373 pts" to the title, for when there's no points column. */
   withPoints?: boolean;
 }) {
   const place =
     viewer.rank === null
       ? "You're not ranked yet"
-      : total !== undefined
-        ? `You're ${ordinal(viewer.rank)} of ${total.toLocaleString()}`
-        : `You're ${ordinal(viewer.rank)}`;
+      : `You're ${ordinal(viewer.rank)}`;
   return (
     <span className="min-w-0 flex-1">
       <span className="block truncate text-sm font-semibold text-foreground">
@@ -527,7 +523,7 @@ function YourStanding({ data }: { data: LeaderboardData }) {
     <Link href={`/leaderboard#${VIEWER_ROW_ID}`} className={rowClass}>
       <RankBadge rank={viewer.rank} />
       <Avatar entry={viewer} size={36} />
-      <ViewerSummary viewer={viewer} total={data.total} />
+      <ViewerSummary viewer={viewer} />
       <PointsTotal total={viewer.points.total} />
       <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
     </Link>
@@ -578,7 +574,7 @@ export function TopReaders({ className }: { className?: string }) {
           href="/leaderboard"
           className="inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-1 text-xs font-medium text-primary hover:bg-muted sm:text-sm"
         >
-          See all {data.total.toLocaleString()}
+          See all
           <ChevronRight className="h-4 w-4" />
         </Link>
       </div>
@@ -824,12 +820,11 @@ export function Leaderboard() {
 
   return (
     <>
-      <p className="mb-3 text-sm text-muted-foreground">
-        {plural(data.total, "reader")} ·{" "}
-        <span className="font-medium text-orange-600 dark:text-orange-400">
+      {data.onStreak > 0 && (
+        <p className="mb-3 text-sm font-medium text-orange-600 dark:text-orange-400">
           {data.onStreak.toLocaleString()} on a streak
-        </span>
-      </p>
+        </p>
+      )}
 
       {data.signedIn && !viewer && (
         <Link
