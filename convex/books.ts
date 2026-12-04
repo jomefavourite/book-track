@@ -16,6 +16,7 @@ import {
   isChapterOnlyBook,
 } from "./bookProgress";
 import { normalizeTagKey, sanitizeTags } from "../lib/bookTags";
+import { getBookStatus } from "../lib/bookStatus";
 import { registerUserTags } from "./userTags";
 import { getClerkId, requireClerkId } from "./authHelpers";
 import { scheduleReaderStatsRefresh } from "./readerStats";
@@ -872,6 +873,7 @@ export const getPublicBooksStats = query({
     let completed = 0;
     let inProgress = 0;
     let notStarted = 0;
+    let stopped = 0;
     let totalPagesRead = 0;
 
     for (const book of books) {
@@ -884,8 +886,10 @@ export const getPublicBooksStats = query({
       const progress = getBookProgressPercent(book, sessions);
 
       totalPagesRead += pagesRead;
-      if (progress >= 100) completed += 1;
-      else if (progress > 0) inProgress += 1;
+      const status = getBookStatus(progress, book.isArchived);
+      if (status === "finished") completed += 1;
+      else if (status === "reading") inProgress += 1;
+      else if (status === "stopped") stopped += 1;
       else notStarted += 1;
     }
 
@@ -894,6 +898,7 @@ export const getPublicBooksStats = query({
       completed,
       inProgress,
       notStarted,
+      stopped,
       totalPagesRead,
     };
   },
@@ -1093,9 +1098,12 @@ export const getProfileStats = query({
     let earliestStartDate: string | null = null;
 
     for (const { book, progress } of withProgress) {
-      if (progress >= 100) {
+      // Finished books still count as completed once archived. An unfinished
+      // archived book is "stopped": neither completed nor reading.
+      const status = getBookStatus(progress, book.isArchived);
+      if (status === "finished") {
         completed++;
-      } else if (progress > 0) {
+      } else if (status === "reading") {
         inProgress++;
       }
       if (!isChapterOnlyBook(book)) {
@@ -1149,14 +1157,9 @@ async function withPublicProgress(
 const publicStatusValidator = v.union(
   v.literal("reading"),
   v.literal("finished"),
-  v.literal("not-started")
+  v.literal("not-started"),
+  v.literal("stopped")
 );
-
-function statusOfProgress(progress: number) {
-  if (progress >= 100) return "finished" as const;
-  if (progress > 0) return "reading" as const;
-  return "not-started" as const;
-}
 
 export const getPublicBooksPage = query({
   args: {
@@ -1198,7 +1201,8 @@ export const getPublicBooksPage = query({
       ...result,
       page: args.status
         ? withProgress.filter(
-            (book) => statusOfProgress(book.progress) === args.status
+            (book) =>
+              getBookStatus(book.progress, book.isArchived) === args.status
           )
         : withProgress,
     };
@@ -1219,9 +1223,14 @@ export const getProfileBooksPage = query({
     tag: v.optional(v.string()),
     /** "yyyy-MM": books whose reading range overlaps this month */
     month: v.optional(v.string()),
+    /** Matches title, author or a tag, case-insensitively */
+    search: v.optional(v.string()),
+    /** Reading, finished, not started or stopped (see getBookStatus) */
+    status: v.optional(publicStatusValidator),
   },
   handler: async (ctx, args) => {
     const isOwner = await getProfileViewer(ctx, args.profileUserId);
+    const search = args.search?.trim().toLowerCase();
     const result = await ctx.db
       .query("books")
       .withIndex("by_user", (q) => q.eq("userId", args.profileUserId))
@@ -1242,6 +1251,14 @@ export const getProfileBooksPage = query({
         const end = book.endDate.slice(0, 7);
         if (!(start <= args.month && args.month <= end)) return false;
       }
+      if (
+        search &&
+        ![book.name, book.author, ...(book.tags ?? [])].some((value) =>
+          value?.toLowerCase().includes(search)
+        )
+      ) {
+        return false;
+      }
       return true;
     });
 
@@ -1251,7 +1268,15 @@ export const getProfileBooksPage = query({
     const page = await Promise.all(
       matching.map((book) => withPublicProgress(ctx, book, ownerSlug))
     );
-    return { ...result, page };
+    return {
+      ...result,
+      page: args.status
+        ? page.filter(
+            (book) =>
+              getBookStatus(book.progress, book.isArchived) === args.status
+          )
+        : page,
+    };
   },
 });
 

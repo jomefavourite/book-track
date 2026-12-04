@@ -51,7 +51,7 @@ type PlanItem = {
   note: string | null;
   isPublic: boolean;
   isBookOfTheYear: boolean;
-  status: "planned" | "reading" | "finished";
+  status: "planned" | "reading" | "finished" | "stopped";
   progress: number;
   bookId: Id<"books"> | null;
   isTracked: boolean;
@@ -111,6 +111,13 @@ function StatusBadge({ item }: { item: PlanItem }) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
         Reading · {item.progress}%
+      </span>
+    );
+  }
+  if (item.status === "stopped") {
+    return (
+      <span className="inline-flex rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+        Stopped · {item.progress}%
       </span>
     );
   }
@@ -742,6 +749,8 @@ export default function ReadingPlan({
   const pick = yearItems.find((item) => item.isBookOfTheYear);
   const finished = yearItems.filter((item) => item.status === "finished").length;
   const reading = yearItems.filter((item) => item.status === "reading").length;
+  const stopped = yearItems.filter((item) => item.status === "stopped").length;
+  const toStart = yearItems.length - finished - reading - stopped;
   const percent = yearItems.length
     ? Math.round((finished / yearItems.length) * 100)
     : 0;
@@ -851,10 +860,16 @@ export default function ReadingPlan({
                   />
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {reading > 0
-                    ? `${reading} in progress · ${yearItems.length - finished - reading} still to start`
+                  {reading > 0 || stopped > 0
+                    ? [
+                        reading > 0 && `${reading} in progress`,
+                        stopped > 0 && `${stopped} stopped`,
+                        `${toStart} still to start`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
                     : yearItems.length > 0
-                      ? `${yearItems.length - finished} still to start`
+                      ? `${toStart} still to start`
                       : isOwnProfile
                         ? "Tap + on a month to start planning."
                         : ""}
@@ -974,6 +989,7 @@ export function ReadingPlanPreview({
     .filter(
       (item) =>
         item.status !== "finished" &&
+        item.status !== "stopped" &&
         item._id !== pick?._id &&
         (item.year > currentYear ||
           (item.year === currentYear &&

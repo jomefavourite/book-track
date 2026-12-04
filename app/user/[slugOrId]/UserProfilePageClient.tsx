@@ -24,10 +24,14 @@ import {
   Flame,
   Settings as SettingsIcon,
   Pencil,
+  ListFilter,
+  Search,
+  X,
 } from "lucide-react";
 import { format } from "date-fns";
 import { parseDateFromStorage } from "@/lib/dateUtils";
 import { normalizeTagKey } from "@/lib/bookTags";
+import { getBookStatus, type BookStatus } from "@/lib/bookStatus";
 import Navigation from "@/components/Navigation";
 import PublicBookCard from "@/components/PublicBookCard";
 import LoadMoreOnScroll from "@/components/LoadMoreOnScroll";
@@ -54,11 +58,24 @@ type ProfileTab = "overview" | "books" | "plan";
 
 const BOOKS_PAGE_SIZE = 12;
 
+const STATUS_OPTIONS: { value: BookStatus; label: string }[] = [
+  { value: "reading", label: "Reading" },
+  { value: "finished", label: "Finished" },
+  { value: "not-started", label: "Not started" },
+  { value: "stopped", label: "Stopped" },
+];
+
 const TAG_CHIP =
   "shrink-0 rounded-full border px-3 py-1.5 text-sm transition-colors";
-const TAG_CHIP_ON = "border-primary bg-primary/10 font-medium text-primary";
 const TAG_CHIP_OFF =
   "border-input bg-background text-muted-foreground hover:border-ring hover:text-foreground";
+
+// Books tab filters: same filled chips as Discover and the dashboard.
+const BOOK_FILTER_CHIP =
+  "shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors";
+const BOOK_FILTER_CHIP_ON = "bg-foreground text-background";
+const BOOK_FILTER_CHIP_OFF =
+  "bg-muted text-muted-foreground hover:text-foreground";
 
 function StatItem({ value, label }: { value: string; label: string }) {
   return (
@@ -190,6 +207,26 @@ export default function UserProfilePage() {
 
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const [selectedStatus, setSelectedStatus] = useState<BookStatus | null>(null);
+  const [bookSearch, setBookSearch] = useState("");
+  // Wait for a pause in typing before searching, so each keystroke doesn't
+  // restart the paginated query from the first page.
+  const [bookSearchTerm, setBookSearchTerm] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setBookSearchTerm(bookSearch.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [bookSearch]);
+  const hasBookFilters =
+    bookSearch.trim() !== "" ||
+    selectedTag !== null ||
+    selectedMonth !== null ||
+    selectedStatus !== null;
+  const clearBookFilters = () => {
+    setBookSearch("");
+    setSelectedTag(null);
+    setSelectedMonth(null);
+    setSelectedStatus(null);
+  };
 
   // All 12 months of every year the library spans (from the earliest reading
   // year to the latest), newest first. Full years so no month is skipped, and
@@ -219,6 +256,20 @@ export default function UserProfilePage() {
     return options;
   }, [books]);
 
+  // How many books are in each status, for the status picker.
+  const statusCounts = useMemo(() => {
+    const counts: Record<BookStatus, number> = {
+      reading: 0,
+      finished: 0,
+      "not-started": 0,
+      stopped: 0,
+    };
+    for (const book of books) {
+      counts[getBookStatus(book.progress ?? 0, book.isArchived)] += 1;
+    }
+    return counts;
+  }, [books]);
+
   // Group the visible books by tag with read (completed) / total counts.
   const tagGroups = useMemo(() => {
     const map = new Map<
@@ -245,8 +296,8 @@ export default function UserProfilePage() {
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [books]);
 
-  // Tag and month filters run on the server (a book must match both). A book
-  // counts for a month if its reading range overlaps that month.
+  // Search, tag and month filters run on the server (a book must match all of
+  // them). A book counts for a month if its reading range overlaps that month.
   const {
     results: visibleBooks,
     status: booksPageStatus,
@@ -258,6 +309,8 @@ export default function UserProfilePage() {
           profileUserId: profileUser.clerkId,
           tag: selectedTag ?? undefined,
           month: selectedMonth ?? undefined,
+          search: bookSearchTerm || undefined,
+          status: selectedStatus ?? undefined,
         }
       : "skip",
     { initialNumItems: BOOKS_PAGE_SIZE }
@@ -647,39 +700,68 @@ export default function UserProfilePage() {
 
           {/* Books */}
           <TabsContent value="books" className="mt-5 sm:mt-6">
-            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              {tagGroups.length > 0 ? (
-                <div className="-mx-3 flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden">
+            {/* One toolbar: search and month share a row and a shape; topic
+                chips sit underneath in the same style as Discover's filters. */}
+            <div className="mb-3 flex gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="search"
+                  value={bookSearch}
+                  onChange={(event) => setBookSearch(event.target.value)}
+                  placeholder="Search books…"
+                  title="Search by title, author or tag"
+                  aria-label="Search books"
+                  className="h-9 w-full rounded-full border border-input bg-background pl-9 pr-9 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&::-webkit-search-cancel-button]:hidden"
+                />
+                {bookSearch && (
                   <button
                     type="button"
-                    onClick={() => setSelectedTag(null)}
-                    className={cn(TAG_CHIP, selectedTag === null ? TAG_CHIP_ON : TAG_CHIP_OFF)}
+                    onClick={() => setBookSearch("")}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
-                    All ({books.length})
+                    <X className="h-3.5 w-3.5" />
                   </button>
-                  {tagGroups.map((group) => (
-                    <button
-                      key={group.key}
-                      type="button"
-                      onClick={() =>
-                        setSelectedTag((current) =>
-                          current === group.key ? null : group.key
-                        )
-                      }
-                      className={cn(
-                        TAG_CHIP,
-                        selectedTag === group.key ? TAG_CHIP_ON : TAG_CHIP_OFF
-                      )}
-                    >
-                      {group.label}{" "}
-                      <span className="text-muted-foreground">
-                        {group.read}/{group.total}
+                )}
+              </div>
+              {books.length > 0 && (
+                <Select
+                  value={selectedStatus ?? "all"}
+                  onValueChange={(value) =>
+                    setSelectedStatus(
+                      value === "all" ? null : (value as BookStatus)
+                    )
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Filter by status"
+                    className={cn(
+                      "h-9 w-auto shrink-0 gap-2 rounded-full px-3 text-sm sm:min-w-[150px]",
+                      selectedStatus && "border-foreground/40 text-foreground"
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <ListFilter className="h-4 w-4 text-muted-foreground" />
+                      <span
+                        className={cn(!selectedStatus && "sr-only sm:not-sr-only")}
+                      >
+                        <SelectValue placeholder="All statuses" />
                       </span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <span />
+                    </div>
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="all">All statuses</SelectItem>
+                    {STATUS_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                        <span className="ml-1.5 tabular-nums text-muted-foreground">
+                          {statusCounts[option.value]}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
               {monthOptions.length > 0 && (
                 <Select
@@ -688,13 +770,25 @@ export default function UserProfilePage() {
                     setSelectedMonth(value === "all" ? null : value)
                   }
                 >
-                  <SelectTrigger className="h-9 w-full shrink-0 sm:w-[190px]">
+                  <SelectTrigger
+                    aria-label="Filter by month"
+                    className={cn(
+                      "h-9 w-auto shrink-0 gap-2 rounded-full px-3 text-sm sm:min-w-[170px]",
+                      selectedMonth && "border-foreground/40 text-foreground"
+                    )}
+                  >
                     <div className="flex items-center gap-2">
                       <Calendar className="h-4 w-4 text-muted-foreground" />
-                      <SelectValue placeholder="Filter by month" />
+                      {/* Icon-only on phones until a month is picked, so the
+                          search box keeps its room. */}
+                      <span
+                        className={cn(!selectedMonth && "sr-only sm:not-sr-only")}
+                      >
+                        <SelectValue placeholder="All months" />
+                      </span>
                     </div>
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent align="end">
                     <SelectItem value="all">All months</SelectItem>
                     {monthOptions.map((month) => (
                       <SelectItem key={month.key} value={month.key}>
@@ -705,6 +799,70 @@ export default function UserProfilePage() {
                 </Select>
               )}
             </div>
+            {(tagGroups.length > 0 || hasBookFilters) && (
+              <div
+                role="radiogroup"
+                aria-label="Filter by topic"
+                className="-mx-3 mb-5 flex items-center gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden"
+              >
+                {tagGroups.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={selectedTag === null}
+                      onClick={() => setSelectedTag(null)}
+                      className={cn(
+                        BOOK_FILTER_CHIP,
+                        selectedTag === null
+                          ? BOOK_FILTER_CHIP_ON
+                          : BOOK_FILTER_CHIP_OFF
+                      )}
+                    >
+                      All
+                      <span className="ml-1 tabular-nums opacity-70">
+                        {books.length}
+                      </span>
+                    </button>
+                    {tagGroups.map((group) => (
+                      <button
+                        key={group.key}
+                        type="button"
+                        role="radio"
+                        aria-checked={selectedTag === group.key}
+                        title={`${group.read} of ${group.total} finished`}
+                        onClick={() =>
+                          setSelectedTag((current) =>
+                            current === group.key ? null : group.key
+                          )
+                        }
+                        className={cn(
+                          BOOK_FILTER_CHIP,
+                          selectedTag === group.key
+                            ? BOOK_FILTER_CHIP_ON
+                            : BOOK_FILTER_CHIP_OFF
+                        )}
+                      >
+                        {group.label}
+                        <span className="ml-1 tabular-nums opacity-70">
+                          {group.read}/{group.total}
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                )}
+                {hasBookFilters && (
+                  <button
+                    type="button"
+                    onClick={clearBookFilters}
+                    className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
 
             {booksGridPending ? (
               <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -712,7 +870,7 @@ export default function UserProfilePage() {
                   <BookCardSkeleton key={index} />
                 ))}
               </div>
-            ) : visibleBooks.length === 0 && !selectedTag && !selectedMonth ? (
+            ) : visibleBooks.length === 0 && !hasBookFilters ? (
               <Card className="p-8 text-center">
                 <p className="text-muted-foreground">
                   {isOwnProfile ? "No books yet." : "No public books yet."}
@@ -721,8 +879,20 @@ export default function UserProfilePage() {
             ) : visibleBooks.length === 0 ? (
               <Card className="p-8 text-center">
                 <p className="text-muted-foreground">
-                  No books match the selected filters.
+                  {bookSearchTerm
+                    ? "No books match your search."
+                    : "No books match the selected filters."}
                 </p>
+                {hasBookFilters && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={clearBookFilters}
+                  >
+                    Clear filters
+                  </Button>
+                )}
               </Card>
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
