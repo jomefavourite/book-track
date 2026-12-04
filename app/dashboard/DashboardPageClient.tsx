@@ -7,6 +7,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useUser } from "@clerk/nextjs";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import BookCard from "@/components/BookCard";
 import BookCardSkeleton from "@/components/BookCardSkeleton";
 import ArchivedBookCard from "@/components/ArchivedBookCard";
@@ -18,16 +19,30 @@ import { BookOpen, Flame, Plus } from "lucide-react";
 import { addDays, differenceInCalendarDays, format, startOfDay } from "date-fns";
 import { parseDateFromStorage } from "@/lib/dateUtils";
 import { getStreaks } from "@/lib/readingActivity";
+import { getBookStatus, type BookStatus } from "@/lib/bookStatus";
 import { cn } from "@/lib/utils";
 
 type TabType = "active" | "archived";
-type StatusFilter = "all" | "reading" | "not-started" | "finished";
+type StatusFilter = "all" | BookStatus;
 
-function statusOf(progress: number): Exclude<StatusFilter, "all"> {
-  if (progress >= 100) return "finished";
-  if (progress > 0) return "reading";
-  return "not-started";
+function statusOf(book: DashboardBook): BookStatus {
+  return getBookStatus(book.progress ?? 0, book.isArchived);
 }
+
+// Archived books are either finished or stopped, so that tab only offers those.
+const STATUS_FILTERS: Record<TabType, { value: StatusFilter; label: string }[]> = {
+  active: [
+    { value: "all", label: "All" },
+    { value: "reading", label: "In progress" },
+    { value: "not-started", label: "Not started" },
+    { value: "finished", label: "Finished" },
+  ],
+  archived: [
+    { value: "all", label: "All" },
+    { value: "finished", label: "Finished" },
+    { value: "stopped", label: "Stopped" },
+  ],
+};
 
 /** Where today falls in a book's reading window, or null if outside it. */
 function dayInWindow(book: { startDate: string; endDate: string }) {
@@ -88,12 +103,26 @@ type DashboardBook = {
   isPublic?: boolean;
   progressStyle?: "pages" | "chapters";
   ignorePages?: boolean;
+  isArchived?: boolean;
   progress?: number;
 };
 
 export default function Dashboard() {
   const { user, isLoaded } = useUser();
-  const [activeTab, setActiveTab] = useState<TabType>("active");
+  // The tab lives in the URL (?tab=archived) so it survives a refresh and can
+  // be shared. Active is the default and keeps a clean URL.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeTab: TabType =
+    searchParams.get("tab") === "archived" ? "archived" : "active";
+  const setActiveTab = (tab: TabType) => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (tab === "active") next.delete("tab");
+    else next.set("tab", tab);
+    const query = next.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
 
   const { data: books, isPending: booksPending } = useQuery({
     ...convexQuery(api.books.getBooks, {}),
@@ -165,8 +194,14 @@ export default function Dashboard() {
   }, [activity, activeBooks, continueReading.length, profileStats]);
 
   const statusCounts = useMemo(() => {
-    const counts = { all: listBooks.length, reading: 0, "not-started": 0, finished: 0 };
-    for (const book of listBooks) counts[statusOf(book.progress ?? 0)] += 1;
+    const counts: Record<StatusFilter, number> = {
+      all: listBooks.length,
+      reading: 0,
+      "not-started": 0,
+      finished: 0,
+      stopped: 0,
+    };
+    for (const book of listBooks) counts[statusOf(book)] += 1;
     return counts;
   }, [listBooks]);
 
@@ -174,7 +209,7 @@ export default function Dashboard() {
     statusFilter === "all"
       ? listBooks
       : listBooks.filter(
-          (book) => statusOf(book.progress ?? 0) === statusFilter
+          (book) => statusOf(book) === statusFilter
         );
 
   let content = null;
@@ -374,14 +409,7 @@ export default function Dashboard() {
               aria-label="Filter books by status"
               className="-mx-3 flex gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
             >
-              {(
-                [
-                  { value: "all", label: "All" },
-                  { value: "reading", label: "In progress" },
-                  { value: "not-started", label: "Not started" },
-                  { value: "finished", label: "Finished" },
-                ] as { value: StatusFilter; label: string }[]
-              ).map((filter) => (
+              {STATUS_FILTERS[activeTab].map((filter) => (
                 <button
                   key={filter.value}
                   type="button"

@@ -4,6 +4,7 @@ import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getClerkId, requireClerkId } from "./authHelpers";
 import { getBookProgressPercent } from "./bookProgress";
+import { getBookStatus } from "../lib/bookStatus";
 
 const MAX_TITLE = 200;
 const MAX_AUTHOR = 200;
@@ -72,7 +73,7 @@ async function clearBookOfTheYear(
   }
 }
 
-export type PlanStatus = "planned" | "reading" | "finished";
+export type PlanStatus = "planned" | "reading" | "finished" | "stopped";
 
 /**
  * A reader's plan across all years. The owner sees everything; visitors see
@@ -110,9 +111,10 @@ export const getReadingPlan = query({
             .withIndex("by_book", (q) => q.eq("bookId", book._id))
             .collect();
           progress = Math.round(getBookProgressPercent(book, sessions));
-          // Tracked but nothing logged yet still reads as "planned".
-          status =
-            progress >= 100 ? "finished" : progress > 0 ? "reading" : "planned";
+          // Tracked but nothing logged yet still reads as "planned". An
+          // unfinished book that was archived reads as "stopped".
+          const bookStatus = getBookStatus(progress, book.isArchived);
+          status = bookStatus === "not-started" ? "planned" : bookStatus;
           linkedBookId = book._id;
         }
 
