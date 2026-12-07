@@ -610,7 +610,7 @@ export default function UserProfilePage() {
           className="mt-4 sm:mt-6"
         >
           <div className="sticky top-14 z-30 -mx-3 border-b border-border bg-background/85 px-3 backdrop-blur-lg supports-[backdrop-filter]:bg-background/70 sm:top-16 sm:mx-0 sm:px-0">
-            <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto rounded-none bg-transparent p-0 [scrollbar-width:none] sm:w-auto [&::-webkit-scrollbar]:hidden">
+            <TabsList className="-mb-px h-auto w-full justify-start gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-none bg-transparent p-0 [scrollbar-width:none] sm:w-auto [&::-webkit-scrollbar]:hidden">
               {(
                 [
                   { value: "overview", label: "Overview" },
@@ -633,7 +633,7 @@ export default function UserProfilePage() {
                 <TabsTrigger
                   key={tab.value}
                   value={tab.value}
-                  className="relative flex-1 shrink-0 gap-1.5 rounded-none px-2.5 py-3 text-muted-foreground shadow-none after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:after:opacity-100 sm:flex-none sm:px-4"
+                  className="relative flex-1 shrink-0 gap-1.5 rounded-none px-2.5 py-3 text-muted-foreground shadow-none after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:after:opacity-100 sm:flex-none sm:px-4"
                 >
                   {tab.label}
                   {tab.count ? (
