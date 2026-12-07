@@ -80,10 +80,16 @@ export default function PublicBookCard({
             Public
           </span>
         )}
-        {rounded >= 100 && (
+        {rounded >= 100 ? (
           <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
             Finished
           </span>
+        ) : (
+          isArchived && (
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+              Stopped
+            </span>
+          )
         )}
       </div>
       <Link

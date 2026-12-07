@@ -22,7 +22,7 @@ import {
 import Navigation from "@/components/Navigation";
 import { cn } from "@/lib/utils";
 
-type StatusFilter = "all" | "reading" | "finished" | "not-started";
+type StatusFilter = "all" | "reading" | "finished" | "not-started" | "stopped";
 
 const PAGE_SIZE = 12;
 
@@ -88,6 +88,7 @@ export default function PublicBooksPage() {
         reading: stats.inProgress,
         finished: stats.completed,
         "not-started": stats.notStarted,
+        stopped: stats.stopped,
       }
     : null;
 
@@ -96,6 +97,7 @@ export default function PublicBooksPage() {
     { value: "reading", label: "Reading" },
     { value: "finished", label: "Finished" },
     { value: "not-started", label: "Not started" },
+    { value: "stopped", label: "Stopped" },
   ];
 
   return (

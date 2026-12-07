@@ -53,10 +53,12 @@ import {
   MoreVertical,
   Pencil,
   RotateCcw,
+  CircleStop,
   Share2,
   TrendingUp,
   Users,
 } from "lucide-react";
+import { getBookStatus } from "@/lib/bookStatus";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -276,6 +278,15 @@ export default function BookDetailPage() {
     }, 0);
     return (totalPagesRead / book.totalPages) * 100;
   }, [book, activeSessions, chapterOnlyMode]);
+
+  // An unfinished book that was archived is "stopped": schedule hints like
+  // "behind" or "expected by today" no longer apply. Same rule as the cards.
+  const isStopped =
+    book != null &&
+    getBookStatus(
+      book.markedCompleteAt != null ? 100 : sessionProgressPercent,
+      book.isArchived
+    ) === "stopped";
 
   // Fire book_completed once when logged progress crosses 100% during this visit,
   // not when opening a book that was already finished.
@@ -571,12 +582,19 @@ export default function BookDetailPage() {
           {/* Status pills sit above the title, so a long title gets the full
               width instead of being squeezed into a narrow column beside them. */}
           {(isPublicBook ||
+            (isOwner && book.isArchived) ||
+            isStopped ||
             book.markedCompleteAt != null ||
             (book.communityBookId && communityInfo)) && (
             <div className="mb-2 flex flex-wrap items-center gap-2">
               {isPublicBook && (
                 <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900 dark:text-green-200">
                   Public
+                </span>
+              )}
+              {isOwner && book.isArchived && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900 dark:text-amber-200">
+                  Archived
                 </span>
               )}
               {!canEdit && isPublicBook && (
@@ -742,7 +760,7 @@ export default function BookDetailPage() {
                     value={`${progressSummary.totalPagesRead} / ${progressSummary.totalPages}`}
                   />
                 )}
-                {!isCommunityBook && (
+                {!isCommunityBook && !isStopped && (
                   <SummaryStat
                     label="Expected by today"
                     value={
@@ -761,11 +779,16 @@ export default function BookDetailPage() {
                     }
                   />
                 )}
-                {progressSummary.showStatusBanner && (
+                {(isStopped || progressSummary.showStatusBanner) && (
                   <div>
                     <p className="text-xs text-muted-foreground">Status</p>
                     <div className="mt-1">
-                      {progressSummary.isBehind && progressSummary.difference > 0 ? (
+                      {isStopped ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+                          <CircleStop className="h-3.5 w-3.5" />
+                          Stopped
+                        </span>
+                      ) : progressSummary.isBehind && progressSummary.difference > 0 ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
                           <AlertTriangle className="h-3.5 w-3.5" />
                           {progressSummary.difference}{" "}
@@ -788,7 +811,9 @@ export default function BookDetailPage() {
                 )}
               </div>
 
-              {!isCommunityBook && progressSummary.showExpectedDropdown && (
+              {!isCommunityBook &&
+                !isStopped &&
+                progressSummary.showExpectedDropdown && (
                 <div className="mt-3 border-t border-border pt-2">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>

@@ -6,6 +6,7 @@ import { getClerkId, requireClerkId } from "./authHelpers";
 import { getBookProgressPercent } from "./bookProgress";
 import { registerUserTags } from "./userTags";
 import { sanitizeTags } from "../lib/bookTags";
+import { getBookStatus } from "../lib/bookStatus";
 
 const MAX_TITLE = 200;
 const MAX_AUTHOR = 200;
@@ -87,7 +88,7 @@ async function clearBookOfTheYear(
   }
 }
 
-export type PlanStatus = "planned" | "reading" | "finished";
+export type PlanStatus = "planned" | "reading" | "finished" | "stopped";
 
 /**
  * A reader's plan across all years. The owner sees everything; visitors see
@@ -125,9 +126,10 @@ export const getReadingPlan = query({
             .withIndex("by_book", (q) => q.eq("bookId", book._id))
             .collect();
           progress = Math.round(getBookProgressPercent(book, sessions));
-          // Tracked but nothing logged yet still reads as "planned".
-          status =
-            progress >= 100 ? "finished" : progress > 0 ? "reading" : "planned";
+          // Tracked but nothing logged yet still reads as "planned". An
+          // unfinished book that was archived reads as "stopped".
+          const bookStatus = getBookStatus(progress, book.isArchived);
+          status = bookStatus === "not-started" ? "planned" : bookStatus;
           linkedBookId = book._id;
         }
 
@@ -326,12 +328,14 @@ export const getBooksReadInYear = query({
           (session) => session.bookId === book._id
         );
         const progress = Math.round(getBookProgressPercent(book, bookSessions));
+        const status = getBookStatus(progress, book.isArchived);
         return {
           _id: book._id,
           name: book.name,
           author: book.author ?? null,
           progress,
-          isFinished: progress >= 100,
+          isFinished: status === "finished",
+          isStopped: status === "stopped",
         };
       })
     );
