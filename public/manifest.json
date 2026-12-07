@@ -1,7 +1,7 @@
 {
-  "name": "Book-Trackr",
-  "short_name": "Book-Trackr",
-  "description": "Track your reading progress with calendar and fixed-days modes",
+  "name": "BookTrackr",
+  "short_name": "BookTrackr",
+  "description": "Finish more books, together. Daily reading plans, streaks and book clubs.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

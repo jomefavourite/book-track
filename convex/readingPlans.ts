@@ -4,6 +4,8 @@ import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getClerkId, requireClerkId } from "./authHelpers";
 import { getBookProgressPercent } from "./bookProgress";
+import { registerUserTags } from "./userTags";
+import { sanitizeTags } from "../lib/bookTags";
 
 const MAX_TITLE = 200;
 const MAX_AUTHOR = 200;
@@ -38,6 +40,19 @@ function validatePages(pages: number | undefined | null) {
   if (!Number.isInteger(pages) || pages <= 0 || pages > 100000) {
     throw new ConvexError("Pages must be a whole number above zero.");
   }
+}
+
+/**
+ * A plan entry needs a title, or at least one category for a "some Finance
+ * book" placeholder whose title is picked later.
+ */
+function cleanTitleAndTags(rawTitle: string, rawTags: string[] | undefined) {
+  const title = cleanText(rawTitle, MAX_TITLE, "Title") ?? "";
+  const tags = sanitizeTags(rawTags);
+  if (!title && tags.length === 0) {
+    throw new ConvexError("Add a title or pick a category.");
+  }
+  return { title, tags };
 }
 
 async function getOwnedPlan(
@@ -122,6 +137,7 @@ export const getReadingPlan = query({
           month: plan.month ?? null,
           title: plan.title,
           author: plan.author ?? null,
+          tags: plan.tags ?? [],
           totalPages: plan.totalPages ?? null,
           note: plan.note ?? null,
           isPublic: plan.isPublic,
@@ -167,6 +183,7 @@ export const addPlannedBook = mutation({
     author: v.optional(v.string()),
     totalPages: v.optional(v.number()),
     note: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
     isPublic: v.boolean(),
     isBookOfTheYear: v.optional(v.boolean()),
   },
@@ -175,8 +192,8 @@ export const addPlannedBook = mutation({
     validateYear(args.year);
     validateMonth(args.month);
     validatePages(args.totalPages);
-    const title = cleanText(args.title, MAX_TITLE, "Title");
-    if (!title) throw new ConvexError("Add a title.");
+    const { title, tags } = cleanTitleAndTags(args.title, args.tags);
+    await registerUserTags(ctx, userId, tags);
 
     if (args.isBookOfTheYear) {
       await clearBookOfTheYear(ctx, userId, args.year);
@@ -191,6 +208,7 @@ export const addPlannedBook = mutation({
       author: cleanText(args.author, MAX_AUTHOR, "Author"),
       totalPages: args.totalPages,
       note: cleanText(args.note, MAX_NOTE, "Note"),
+      tags: tags.length > 0 ? tags : undefined,
       isPublic: args.isPublic,
       isBookOfTheYear: args.isBookOfTheYear === true,
       createdAt: now,
@@ -208,17 +226,22 @@ export const updatePlannedBook = mutation({
     author: v.union(v.string(), v.null()),
     totalPages: v.union(v.number(), v.null()),
     note: v.union(v.string(), v.null()),
+    /** Omitted by older clients: keep the entry's current categories */
+    tags: v.optional(v.array(v.string())),
     isPublic: v.boolean(),
     isBookOfTheYear: v.boolean(),
   },
   handler: async (ctx, args) => {
     const userId = await requireClerkId(ctx);
-    await getOwnedPlan(ctx, args.id, userId);
+    const existing = await getOwnedPlan(ctx, args.id, userId);
     validateYear(args.year);
     validateMonth(args.month);
     validatePages(args.totalPages);
-    const title = cleanText(args.title, MAX_TITLE, "Title");
-    if (!title) throw new ConvexError("Add a title.");
+    const { title, tags } = cleanTitleAndTags(
+      args.title,
+      args.tags ?? existing.tags
+    );
+    await registerUserTags(ctx, userId, tags);
 
     if (args.isBookOfTheYear) {
       await clearBookOfTheYear(ctx, userId, args.year, args.id);
@@ -231,6 +254,7 @@ export const updatePlannedBook = mutation({
       author: cleanText(args.author ?? undefined, MAX_AUTHOR, "Author"),
       totalPages: args.totalPages ?? undefined,
       note: cleanText(args.note ?? undefined, MAX_NOTE, "Note"),
+      tags: tags.length > 0 ? tags : undefined,
       isPublic: args.isPublic,
       isBookOfTheYear: args.isBookOfTheYear,
       updatedAt: Date.now(),
@@ -253,6 +277,131 @@ export const setBookOfTheYear = mutation({
   },
 });
 
+/**
+ * The owner's own tracked books they read during `year` (a read day that year,
+ * or marked complete that year) and that aren't already on that year's plan.
+ * Lets a reader crown a book they read without planning it first.
+ */
+export const getBooksReadInYear = query({
+  args: { year: v.number() },
+  handler: async (ctx, args) => {
+    const userId = await getClerkId(ctx);
+    if (!userId) return [];
+    const prefix = `${args.year}-`;
+
+    const sessions = await ctx.db
+      .query("readingSessions")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const readIds = new Set<Id<"books">>(
+      sessions
+        .filter((session) => session.isRead && session.date.startsWith(prefix))
+        .map((session) => session.bookId)
+    );
+
+    const books = await ctx.db
+      .query("books")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+
+    const planned = await ctx.db
+      .query("plannedBooks")
+      .withIndex("by_user_and_year", (q) =>
+        q.eq("userId", userId).eq("year", args.year)
+      )
+      .collect();
+    const plannedBookIds = new Set(planned.map((plan) => plan.bookId));
+
+    const readThisYear = books.filter(
+      (book) =>
+        !plannedBookIds.has(book._id) &&
+        (readIds.has(book._id) ||
+          (book.markedCompleteAt !== undefined &&
+            new Date(book.markedCompleteAt).getFullYear() === args.year))
+    );
+
+    const withProgress = await Promise.all(
+      readThisYear.map(async (book) => {
+        const bookSessions = sessions.filter(
+          (session) => session.bookId === book._id
+        );
+        const progress = Math.round(getBookProgressPercent(book, bookSessions));
+        return {
+          _id: book._id,
+          name: book.name,
+          author: book.author ?? null,
+          progress,
+          isFinished: progress >= 100,
+        };
+      })
+    );
+
+    // Finished books first, then the rest, each alphabetically.
+    return withProgress.sort(
+      (a, b) =>
+        Number(b.isFinished) - Number(a.isFinished) ||
+        a.name.localeCompare(b.name)
+    );
+  },
+});
+
+/**
+ * Crowns one of the reader's tracked books as book of the year. A book that
+ * isn't on that year's plan yet is added to it (no month, linked to the book)
+ * so the plan keeps one source of truth for the pick.
+ */
+export const crownTrackedBook = mutation({
+  args: { bookId: v.id("books"), year: v.number() },
+  handler: async (ctx, args) => {
+    const userId = await requireClerkId(ctx);
+    validateYear(args.year);
+    const book = await ctx.db.get(args.bookId);
+    if (!book || book.userId !== userId) {
+      throw new ConvexError("Book not found.");
+    }
+
+    const existing = (
+      await ctx.db
+        .query("plannedBooks")
+        .withIndex("by_user_and_year", (q) =>
+          q.eq("userId", userId).eq("year", args.year)
+        )
+        .collect()
+    ).find((plan) => plan.bookId === book._id);
+
+    await clearBookOfTheYear(ctx, userId, args.year, existing?._id);
+
+    const now = Date.now();
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        isBookOfTheYear: true,
+        updatedAt: now,
+      });
+      return existing._id;
+    }
+
+    const tags = sanitizeTags(book.tags);
+    const countsPages =
+      !(book.progressStyle === "chapters" && book.ignorePages) &&
+      book.totalPages !== undefined &&
+      book.totalPages > 0;
+    return await ctx.db.insert("plannedBooks", {
+      userId,
+      year: args.year,
+      title: book.name,
+      author: book.author,
+      totalPages: countsPages ? book.totalPages : undefined,
+      tags: tags.length > 0 ? tags : undefined,
+      bookId: book._id,
+      // Shown to visitors only when the book itself is public.
+      isPublic: book.isPublic,
+      isBookOfTheYear: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
 export const deletePlannedBook = mutation({
   args: { id: v.id("plannedBooks") },
   handler: async (ctx, args) => {
@@ -267,11 +416,19 @@ export const linkPlannedBook = mutation({
   args: { id: v.id("plannedBooks"), bookId: v.id("books") },
   handler: async (ctx, args) => {
     const userId = await requireClerkId(ctx);
-    await getOwnedPlan(ctx, args.id, userId);
+    const plan = await getOwnedPlan(ctx, args.id, userId);
     const book = await ctx.db.get(args.bookId);
     if (!book || book.userId !== userId) {
       throw new ConvexError("Book not found.");
     }
-    await ctx.db.patch(args.id, { bookId: args.bookId, updatedAt: Date.now() });
+    // A category-only entry takes its title from the book it became.
+    const fromBook = plan.title
+      ? {}
+      : { title: book.name, author: plan.author ?? book.author };
+    await ctx.db.patch(args.id, {
+      bookId: args.bookId,
+      ...fromBook,
+      updatedAt: Date.now(),
+    });
   },
 });

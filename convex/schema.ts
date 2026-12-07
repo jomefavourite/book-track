@@ -101,10 +101,13 @@ export default defineSchema({
     year: v.number(),
     /** 1–12. Absent = "any time this year". */
     month: v.optional(v.number()),
+    /** Empty for a category-only entry ("a Finance book"); then `tags` is non-empty */
     title: v.string(),
     author: v.optional(v.string()),
     totalPages: v.optional(v.number()),
     note: v.optional(v.string()),
+    /** Categories, from the same vocabulary as book tags (lib/bookTags.ts) */
+    tags: v.optional(v.array(v.string())),
     isPublic: v.boolean(),
     /** At most one per user per year (enforced in the mutation). */
     isBookOfTheYear: v.optional(v.boolean()),
@@ -133,6 +136,43 @@ export default defineSchema({
   })
     .index("by_book", ["bookId"])
     .index("by_user", ["userId"]),
+
+  /**
+   * Words a reader saved while reading a book, with an optional meaning.
+   * Private to the owner: shown on the book's Words tab and on their own
+   * profile. Access is enforced in convex/bookWords.ts.
+   */
+  bookWords: defineTable({
+    bookId: v.id("books"),
+    userId: v.string(),
+    word: v.string(),
+    /** Absent or empty when the reader saved the word without a meaning */
+    meaning: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_book", ["bookId"])
+    .index("by_user", ["userId"]),
+
+  /**
+   * Books a reader would like to get or read some day — the profile's Wishlist
+   * tab. Undated, unlike `plannedBooks`; "Add to plan" moves one into the plan.
+   * Visitors see only public items (enforced in convex/wishlist.ts).
+   */
+  wishlistBooks: defineTable({
+    userId: v.string(),
+    title: v.string(),
+    author: v.optional(v.string()),
+    /** Why the reader wants it, who recommended it… */
+    note: v.optional(v.string()),
+    /** Where to get it. Normalized to an http(s) URL on save */
+    link: v.optional(v.string()),
+    /** The reader already has a copy */
+    isOwned: v.optional(v.boolean()),
+    isPublic: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
 
   userTags: defineTable({
     userId: v.string(),

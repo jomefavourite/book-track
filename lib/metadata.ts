@@ -6,12 +6,14 @@ import type { Id } from "@/convex/_generated/dataModel";
 
 export const SITE_NAME = "BookTrackr";
 export const DEFAULT_DESCRIPTION =
-  "Track your reading progress, plan your schedule, and share your reading journey.";
-export const DEFAULT_OG_IMAGE = "/og-image.png";
+  "Finish more books, together. Turn any book into a daily reading plan, keep your streak going and read along with friends in book clubs. Free.";
+// Source: design/og-image.html. Rename the file when the image changes so
+// social apps fetch the new one instead of their cached copy.
+export const DEFAULT_OG_IMAGE = "/og-image-v2.png";
 export const DEFAULT_OG_IMAGE_WIDTH = 1200;
 export const DEFAULT_OG_IMAGE_HEIGHT = 630;
 export const DEFAULT_OG_IMAGE_ALT =
-  "BookTrackr reading progress tracker preview";
+  "BookTrackr: finish more books, together. Daily reading plans, streaks and book clubs.";
 // Canonical host. The production site is served on the www subdomain (the apex
 // permanently redirects to it), so canonical tags, the sitemap, and JSON-LD must
 // all point at www to avoid split ranking signals. Override with NEXT_PUBLIC_APP_URL.
@@ -42,7 +44,7 @@ type MetadataInput = {
   openGraphType?: "website" | "article" | "book" | "profile";
   // When true, bypass the root layout's `%s | BookTrackr` template and use
   // `title` verbatim. Used for the homepage, whose title already carries the
-  // brand ("BookTrackr — Track Your Reading Journey").
+  // brand ("BookTrackr | Reading Tracker").
   absoluteTitle?: boolean;
 };
 
@@ -84,6 +86,7 @@ export function createPageMetadata({
       description,
       url: path,
       siteName: SITE_NAME,
+      locale: "en_US",
       type: openGraphType,
       images: resolvedImageMetadata,
     },

@@ -33,6 +33,8 @@ import PublicBookCard from "@/components/PublicBookCard";
 import LoadMoreOnScroll from "@/components/LoadMoreOnScroll";
 import ReadingHeatmap from "@/components/ReadingHeatmap";
 import ReadingPlan, { ReadingPlanPreview } from "@/components/ReadingPlan";
+import SavedWords from "@/components/SavedWords";
+import Wishlist from "@/components/Wishlist";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getStreaks } from "@/lib/readingActivity";
 import { cn } from "@/lib/utils";
@@ -45,12 +47,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import BookCardSkeleton from "@/components/BookCardSkeleton";
-import { ProfileSkeleton } from "@/components/CommunityCardSkeleton";
+import { SkeletonText } from "@/components/ui/skeleton";
+import {
+  ProfileSkeleton,
+  ProfileStatsSkeleton,
+} from "@/components/CommunityCardSkeleton";
 import { Button } from "@/components/ui/button";
 import EditProfileDialog from "@/components/EditProfileDialog";
 import SocialLinksList, { toSocialLinks } from "@/components/SocialLinks";
 
-type ProfileTab = "overview" | "books" | "plan";
+type ProfileTab = "overview" | "books" | "plan" | "wishlist" | "words";
 
 const BOOKS_PAGE_SIZE = 12;
 
@@ -121,6 +127,22 @@ export default function UserProfilePage() {
   const isOwnProfile =
     !!profileUser?.clerkId && !!viewer?.id && viewer.id === profileUser.clerkId;
 
+  // Visitors get only public wishlist books (filtered server-side).
+  const { data: wishlist } = useQuery({
+    ...convexQuery(api.wishlist.getWishlist, {
+      profileUserId: profileUser?.clerkId ?? "",
+    }),
+    enabled: !!profileUser?.clerkId,
+  });
+
+  // Visitors get only words saved on public books (filtered server-side).
+  const { data: profileWords } = useQuery({
+    ...convexQuery(api.bookWords.getProfileWords, {
+      profileUserId: profileUser?.clerkId ?? "",
+    }),
+    enabled: !!profileUser?.clerkId,
+  });
+
   // The active tab lives in the URL (?tab=books / ?tab=plan) so it survives a
   // refresh and can be shared. Overview is the default and keeps a clean URL.
   const router = useRouter();
@@ -129,7 +151,12 @@ export default function UserProfilePage() {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const activeTab: ProfileTab =
-    tabParam === "books" || tabParam === "plan" ? tabParam : "overview";
+    tabParam === "books" ||
+    tabParam === "plan" ||
+    tabParam === "wishlist" ||
+    tabParam === "words"
+      ? tabParam
+      : "overview";
   const setActiveTab = (tab: ProfileTab) => {
     const next = new URLSearchParams(searchParams.toString());
     if (tab === "overview") next.delete("tab");
@@ -351,7 +378,7 @@ export default function UserProfilePage() {
     return (
       <>
         <Navigation />
-        <div className="mx-auto max-w-6xl p-6">
+        <div className="mx-auto max-w-6xl px-3 pb-8 pt-4 sm:px-6 sm:pt-6">
           <ProfileSkeleton />
         </div>
       </>
@@ -369,10 +396,21 @@ export default function UserProfilePage() {
     .sort((a, b) => (b.progress ?? 0) - (a.progress ?? 0))
     .slice(0, 4);
   const showPlanTab = isOwnProfile || (readingPlan?.length ?? 0) > 0;
-  const showActivity = isOwnProfile || (readingActivity?.length ?? 0) > 0;
-  // A shared ?tab=plan link for a profile with no public plan shows Overview.
+  const showWordsTab = isOwnProfile || (profileWords?.length ?? 0) > 0;
+  const showWishlistTab = isOwnProfile || (wishlist?.length ?? 0) > 0;
+  // Keep the activity card's space while it loads instead of popping it in.
+  const showActivity =
+    isOwnProfile ||
+    readingActivity === undefined ||
+    readingActivity.length > 0;
+  // A shared ?tab=plan / ?tab=wishlist / ?tab=words link for a profile with nothing public
+  // there shows Overview.
   const currentTab: ProfileTab =
-    activeTab === "plan" && !showPlanTab ? "overview" : activeTab;
+    (activeTab === "plan" && !showPlanTab) ||
+    (activeTab === "wishlist" && !showWishlistTab) ||
+    (activeTab === "words" && !showWordsTab)
+      ? "overview"
+      : activeTab;
 
   const openBooksForTag = (key: string) => {
     setSelectedTag(key);
@@ -461,7 +499,10 @@ export default function UserProfilePage() {
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
                 <span>Public reading tracker</span>
-                {stats.readingSince && (
+                {!profileStats ? (
+                  // Hold the line's space until the date loads.
+                  <SkeletonText>Reading since Jan 2026 xx</SkeletonText>
+                ) : stats.readingSince && (
                   <span className="inline-flex items-center gap-1">
                     <Calendar className="h-3.5 w-3.5" />
                     Reading since {stats.readingSince}
@@ -492,7 +533,9 @@ export default function UserProfilePage() {
             </div>
           </div>
 
-          {stats.totalBooks > 0 && (
+          {!profileStats ? (
+            <ProfileStatsSkeleton />
+          ) : stats.totalBooks > 0 && (
             <div className="grid grid-cols-4 divide-x divide-border border-t border-border sm:grid-cols-5">
               <StatItem value={stats.totalBooks.toLocaleString()} label={stats.totalBooks === 1 ? "Book" : "Books"} />
               <StatItem value={stats.completed.toLocaleString()} label="Completed" />
@@ -514,7 +557,7 @@ export default function UserProfilePage() {
           className="mt-4 sm:mt-6"
         >
           <div className="sticky top-14 z-30 -mx-3 border-b border-border bg-background/85 px-3 backdrop-blur-lg supports-[backdrop-filter]:bg-background/70 sm:top-16 sm:mx-0 sm:px-0">
-            <TabsList className="h-auto w-full justify-start gap-1 rounded-none bg-transparent p-0 sm:w-auto">
+            <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto rounded-none bg-transparent p-0 [scrollbar-width:none] sm:w-auto [&::-webkit-scrollbar]:hidden">
               {(
                 [
                   { value: "overview", label: "Overview" },
@@ -526,12 +569,18 @@ export default function UserProfilePage() {
                   ...(showPlanTab
                     ? [{ value: "plan", label: "Plan", count: readingPlan?.length }]
                     : []),
+                  ...(showWishlistTab
+                    ? [{ value: "wishlist", label: "Wishlist", count: wishlist?.length }]
+                    : []),
+                  ...(showWordsTab
+                    ? [{ value: "words", label: "Words", count: profileWords?.length }]
+                    : []),
                 ] as { value: ProfileTab; label: string; count?: number }[]
               ).map((tab) => (
                 <TabsTrigger
                   key={tab.value}
                   value={tab.value}
-                  className="relative flex-1 gap-1.5 rounded-none px-3 py-3 text-muted-foreground shadow-none after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:after:opacity-100 sm:flex-none sm:px-4"
+                  className="relative flex-1 shrink-0 gap-1.5 rounded-none px-2.5 py-3 text-muted-foreground shadow-none after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:after:opacity-100 sm:flex-none sm:px-4"
                 >
                   {tab.label}
                   {tab.count ? (
@@ -748,6 +797,26 @@ export default function UserProfilePage() {
           {showPlanTab && (
             <TabsContent value="plan" className="mt-5 sm:mt-6">
               <ReadingPlan
+                profileUserId={profileUser.clerkId}
+                isOwnProfile={isOwnProfile}
+              />
+            </TabsContent>
+          )}
+
+          {/* Wishlist (visitors see only public books) */}
+          {showWishlistTab && (
+            <TabsContent value="wishlist" className="mt-5 sm:mt-6">
+              <Wishlist
+                profileUserId={profileUser.clerkId}
+                isOwnProfile={isOwnProfile}
+              />
+            </TabsContent>
+          )}
+
+          {/* Words (visitors see only words on public books) */}
+          {showWordsTab && (
+            <TabsContent value="words" className="mt-5 sm:mt-6">
+              <SavedWords
                 profileUserId={profileUser.clerkId}
                 isOwnProfile={isOwnProfile}
               />

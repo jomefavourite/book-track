@@ -33,13 +33,18 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import CategoryPicker from "@/components/CategoryPicker";
+import { normalizeTagKey } from "@/lib/bookTags";
 import { cn } from "@/lib/utils";
 import { toUserMessage } from "@/lib/errorMessage";
 import { trackActionFailed, trackEvent } from "@/lib/analytics";
+import { toast } from "@/components/ui/use-toast";
 
 type PlanItem = {
   _id: Id<"plannedBooks">;
@@ -49,6 +54,8 @@ type PlanItem = {
   author: string | null;
   totalPages: number | null;
   note: string | null;
+  /** Categories (book-tag vocabulary). A category-only entry has an empty title */
+  tags: string[];
   isPublic: boolean;
   isBookOfTheYear: boolean;
   status: "planned" | "reading" | "finished";
@@ -57,8 +64,17 @@ type PlanItem = {
   isTracked: boolean;
 };
 
+/** A tracked book read during the year that isn't on that year's plan. */
+type ReadBook = {
+  _id: Id<"books">;
+  name: string;
+  author: string | null;
+  progress: number;
+  isFinished: boolean;
+};
+
 type DialogState =
-  | { mode: "add"; year: number; month: number | null }
+  | { mode: "add"; year: number; month: number | null; tags?: string[] }
   | { mode: "edit"; item: PlanItem }
   | null;
 
@@ -73,6 +89,19 @@ function errorText(error: unknown) {
   return typeof data === "string" ? data : toUserMessage(error);
 }
 
+/** Filter value for entries without a category. */
+const NO_CATEGORY = "__none__";
+
+/** A category-only entry ("a Finance book") has no title yet. */
+function isCategoryOnly(item: Pick<PlanItem, "title">) {
+  return !item.title.trim();
+}
+
+/** The title to show: the book's, or its categories for a category-only entry. */
+function displayTitle(item: Pick<PlanItem, "title" | "tags">) {
+  return isCategoryOnly(item) ? item.tags.join(" · ") : item.title;
+}
+
 /** A stable, pleasant colour per title so books are easy to tell apart. */
 function spineColor(title: string) {
   let hash = 0;
@@ -82,19 +111,63 @@ function spineColor(title: string) {
   return `oklch(0.68 0.12 ${hash % 360})`;
 }
 
-function BookSpine({ title, className }: { title: string; className?: string }) {
+function BookSpine({
+  title,
+  placeholder = false,
+  className,
+}: {
+  title: string;
+  /** Outlined, for a category-only entry whose book isn't chosen yet */
+  placeholder?: boolean;
+  className?: string;
+}) {
+  const color = spineColor(title);
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "relative flex shrink-0 items-end justify-center overflow-hidden rounded-[3px] text-[10px] font-bold uppercase text-white shadow-sm",
+        "relative flex shrink-0 items-end justify-center overflow-hidden rounded-[3px] text-[10px] font-bold uppercase",
+        placeholder
+          ? "border-[1.5px] border-dashed bg-transparent"
+          : "text-white shadow-sm",
         className
       )}
-      style={{ backgroundColor: spineColor(title) }}
+      style={
+        placeholder
+          ? { borderColor: color, color }
+          : { backgroundColor: color }
+      }
     >
-      <span className="absolute inset-y-0 left-0 w-[3px] bg-black/15" />
+      {!placeholder && (
+        <span className="absolute inset-y-0 left-0 w-[3px] bg-black/15" />
+      )}
       <span className="mb-1">{title.trim().charAt(0)}</span>
     </span>
+  );
+}
+
+function PlanSpine({ item, className }: { item: PlanItem; className?: string }) {
+  return (
+    <BookSpine
+      title={displayTitle(item)}
+      placeholder={isCategoryOnly(item)}
+      className={className}
+    />
+  );
+}
+
+function CategoryChips({ tags }: { tags: string[] }) {
+  return (
+    <>
+      {tags.map((tag) => (
+        <span
+          key={normalizeTagKey(tag)}
+          className="inline-flex rounded-full border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+        >
+          {tag}
+        </span>
+      ))}
+    </>
   );
 }
 
@@ -132,11 +205,11 @@ function PlanChip({
 }) {
   const body = (
     <>
-      <BookSpine title={item.title} className="h-10 w-7" />
+      <PlanSpine item={item} className="h-10 w-7" />
       <span className="min-w-0 flex-1">
         <span className="flex items-start gap-1">
           <span className="line-clamp-2 text-sm font-medium leading-snug text-foreground">
-            {item.title}
+            {displayTitle(item)}
           </span>
           {item.isBookOfTheYear && (
             <Crown
@@ -145,13 +218,20 @@ function PlanChip({
             />
           )}
         </span>
-        {item.author && (
-          <span className="block truncate text-xs text-muted-foreground">
-            {item.author}
+        {isCategoryOnly(item) ? (
+          <span className="block truncate text-xs italic text-muted-foreground">
+            Any book
           </span>
+        ) : (
+          item.author && (
+            <span className="block truncate text-xs text-muted-foreground">
+              {item.author}
+            </span>
+          )
         )}
         <span className="mt-1 flex flex-wrap items-center gap-1">
           <StatusBadge item={item} />
+          {!isCategoryOnly(item) && <CategoryChips tags={item.tags} />}
           {isOwner && !item.isPublic && (
             <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground">
               <Lock className="h-2.5 w-2.5" />
@@ -262,42 +342,57 @@ function MonthTile({
   );
 }
 
+const GROUP_LABEL =
+  "pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground";
+
 function BookOfTheYear({
   year,
   pick,
   candidates,
+  readBooks,
   isOwner,
   onEdit,
   onCrown,
+  onCrownReadBook,
   onAdd,
 }: {
   year: number;
   pick: PlanItem | undefined;
   candidates: PlanItem[];
+  /** Books read this year that aren't on the plan */
+  readBooks: ReadBook[];
   isOwner: boolean;
   onEdit: (item: PlanItem) => void;
   onCrown: (item: PlanItem) => void;
+  onCrownReadBook: (book: ReadBook) => void;
   onAdd: () => void;
 }) {
   if (pick) {
     return (
       <div className="relative flex items-center gap-4 overflow-hidden rounded-lg border border-amber-300/60 bg-gradient-to-br from-amber-50 to-orange-50 p-4 dark:border-amber-500/30 dark:from-amber-500/10 dark:to-orange-500/5">
-        <BookSpine title={pick.title} className="h-20 w-14 text-base" />
+        <PlanSpine item={pick} className="h-20 w-14 text-base" />
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
             <Crown className="h-3.5 w-3.5" />
             Book of the year {year}
           </p>
           <p className="mt-1 line-clamp-2 text-lg font-bold leading-tight text-foreground">
-            {pick.title}
+            {displayTitle(pick)}
           </p>
-          {pick.author && (
-            <p className="truncate text-sm text-muted-foreground">
-              {pick.author}
+          {isCategoryOnly(pick) ? (
+            <p className="truncate text-sm italic text-muted-foreground">
+              Any book
             </p>
+          ) : (
+            pick.author && (
+              <p className="truncate text-sm text-muted-foreground">
+                {pick.author}
+              </p>
+            )
           )}
-          <div className="mt-2">
+          <div className="mt-2 flex flex-wrap items-center gap-1">
             <StatusBadge item={pick} />
+            {!isCategoryOnly(pick) && <CategoryChips tags={pick.tags} />}
           </div>
         </div>
         {isOwner && (
@@ -317,6 +412,8 @@ function BookOfTheYear({
 
   if (!isOwner) return null;
 
+  const hasChoices = candidates.length > 0 || readBooks.length > 0;
+
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-dashed border-amber-400/60 bg-amber-50/40 p-4 dark:border-amber-500/30 dark:bg-amber-500/5 sm:flex-row sm:items-center">
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300">
@@ -327,27 +424,56 @@ function BookOfTheYear({
           Book of the year {year}
         </p>
         <p className="text-xs text-muted-foreground">
-          {candidates.length > 0
+          {hasChoices
             ? "Crown the one book that defines your reading this year."
             : "Add a book to this year, then crown your favourite."}
         </p>
       </div>
-      {candidates.length > 0 ? (
+      {hasChoices ? (
         <Select
-          onValueChange={(id) => {
-            const item = candidates.find((candidate) => candidate._id === id);
-            if (item) onCrown(item);
+          onValueChange={(value) => {
+            const [kind, id] = value.split(":");
+            if (kind === "plan") {
+              const item = candidates.find((candidate) => candidate._id === id);
+              if (item) onCrown(item);
+            } else {
+              const book = readBooks.find((readBook) => readBook._id === id);
+              if (book) onCrownReadBook(book);
+            }
           }}
         >
           <SelectTrigger className="h-9 w-full sm:w-56">
             <SelectValue placeholder="Choose a book" />
           </SelectTrigger>
           <SelectContent>
-            {candidates.map((item) => (
-              <SelectItem key={item._id} value={item._id}>
-                {item.title}
-              </SelectItem>
-            ))}
+            {candidates.length > 0 && (
+              <SelectGroup>
+                {readBooks.length > 0 && (
+                  <SelectLabel className={GROUP_LABEL}>On your plan</SelectLabel>
+                )}
+                {candidates.map((item) => (
+                  <SelectItem key={item._id} value={`plan:${item._id}`}>
+                    {displayTitle(item)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            )}
+            {readBooks.length > 0 && (
+              <SelectGroup>
+                <SelectLabel className={GROUP_LABEL}>Read in {year}</SelectLabel>
+                {readBooks.map((book) => (
+                  <SelectItem key={book._id} value={`book:${book._id}`}>
+                    {book.name}
+                    {!book.isFinished && (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {book.progress}%
+                      </span>
+                    )}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            )}
           </SelectContent>
         </Select>
       ) : (
@@ -376,6 +502,13 @@ function PlanDialog({
   const [author, setAuthor] = useState(editing?.author ?? "");
   const [pages, setPages] = useState(editing?.totalPages?.toString() ?? "");
   const [note, setNote] = useState(editing?.note ?? "");
+  const [tags, setTags] = useState<string[]>(
+    editing?.tags ?? (state.mode === "add" ? state.tags ?? [] : [])
+  );
+  const canSave = Boolean(title.trim()) || tags.length > 0;
+  const { data: savedTags = [] } = useQuery(
+    convexQuery(api.userTags.getUserTags, {})
+  );
   const [year, setYear] = useState(editing?.year ?? (state.mode === "add" ? state.year : new Date().getFullYear()));
   const [month, setMonth] = useState<number | null>(
     editing ? editing.month : state.mode === "add" ? state.month : null
@@ -427,6 +560,7 @@ function PlanDialog({
           author: author || null,
           totalPages,
           note: note || null,
+          tags,
           isPublic,
           isBookOfTheYear,
         });
@@ -434,6 +568,8 @@ function PlanDialog({
           year,
           moved: year !== editing.year || month !== editing.month,
           is_public: isPublic,
+          has_category: tags.length > 0,
+          has_title: Boolean(title.trim()),
         });
         if (isBookOfTheYear && !editing.isBookOfTheYear) {
           trackEvent("book_of_the_year_set", { year, source: "dialog" });
@@ -446,6 +582,7 @@ function PlanDialog({
           author: author || undefined,
           totalPages: totalPages ?? undefined,
           note: note || undefined,
+          tags,
           isPublic,
           isBookOfTheYear,
         });
@@ -455,6 +592,8 @@ function PlanDialog({
           years_ahead: year - nowYear,
           has_month: month !== null,
           has_pages: totalPages !== null,
+          has_category: tags.length > 0,
+          has_title: Boolean(title.trim()),
           is_public: isPublic,
           book_of_the_year: isBookOfTheYear,
         });
@@ -495,7 +634,7 @@ function PlanDialog({
         <DialogDescription>
           {editing
             ? "Move it to another month, crown it, or start tracking it."
-            : "Add a book you want to read and pick when."}
+            : "Add a book you want to read, or just a category, and pick when."}
         </DialogDescription>
       </DialogHeader>
 
@@ -527,7 +666,10 @@ function PlanDialog({
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1.5">
           <label htmlFor="plan-title" className="text-sm font-medium">
-            Title
+            Title{" "}
+            <span className="font-normal text-muted-foreground">
+              (optional if you pick a category)
+            </span>
           </label>
           <Input
             id="plan-title"
@@ -535,9 +677,25 @@ function PlanDialog({
             onChange={(event) => setTitle(event.target.value)}
             placeholder="e.g. Things Fall Apart"
             maxLength={200}
-            required
             autoFocus={!editing}
           />
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="plan-category" className="text-sm font-medium">
+            Category{" "}
+            <span className="font-normal text-muted-foreground">(optional)</span>
+          </label>
+          <CategoryPicker
+            id="plan-category"
+            value={tags}
+            onChange={setTags}
+            savedCategories={savedTags.map((tag) => tag.label)}
+          />
+          <p className="text-xs text-muted-foreground">
+            Plan a specific book, or just the kind you want to read, like a
+            Finance book in March.
+          </p>
         </div>
 
         <div className="grid grid-cols-[1fr_7rem] gap-3">
@@ -687,7 +845,7 @@ function PlanDialog({
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || !title.trim()}>
+            <Button type="submit" disabled={busy || !canSave}>
               {editing ? "Save" : "Add to plan"}
             </Button>
           </div>
@@ -717,9 +875,22 @@ export default function ReadingPlan({
   const setBookOfTheYear = useMutation({
     mutationFn: useConvexMutation(api.readingPlans.setBookOfTheYear),
   });
+  const crownTrackedBook = useMutation({
+    mutationFn: useConvexMutation(api.readingPlans.crownTrackedBook),
+    onError: (error) => {
+      trackActionFailed("book_of_the_year_set", error);
+      toast({
+        title: "Couldn't crown that book",
+        description: errorText(error),
+        variant: "destructive",
+      });
+    },
+  });
 
   const [year, setYear] = useState(currentYear);
   const [dialog, setDialog] = useState<DialogState>(null);
+  /** normalizeTagKey of the category to show, NO_CATEGORY, or null for all */
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
 
   const yearOptions = useMemo(() => {
     const set = new Set(items.map((item) => item.year));
@@ -738,7 +909,54 @@ export default function ReadingPlan({
       yearOptions[yearOptions.length - 1];
 
   const yearItems = items.filter((item) => item.year === activeYear);
-  const anytime = yearItems.filter((item) => item.month === null);
+
+  // Owner only: books read this year that aren't planned, so a favourite
+  // read can be crowned without adding it to the plan first.
+  const { data: readBooksData } = useQuery({
+    ...convexQuery(api.readingPlans.getBooksReadInYear, { year: activeYear }),
+    enabled: isOwnProfile,
+  });
+  const readBooks = (readBooksData ?? []) as ReadBook[];
+
+  // Categories planned this year, most-used first, for the filter chips.
+  const categories = (() => {
+    const byKey = new Map<string, { key: string; label: string; count: number }>();
+    for (const item of yearItems) {
+      for (const tag of item.tags) {
+        const key = normalizeTagKey(tag);
+        const entry = byKey.get(key) ?? { key, label: tag, count: 0 };
+        entry.count += 1;
+        byKey.set(key, entry);
+      }
+    }
+    return [...byKey.values()].sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label)
+    );
+  })();
+  const uncategorizedCount = yearItems.filter(
+    (item) => item.tags.length === 0
+  ).length;
+  // A filter for a category that's no longer planned this year falls back to all.
+  const activeCategory =
+    categoryFilter === NO_CATEGORY
+      ? uncategorizedCount > 0
+        ? NO_CATEGORY
+        : null
+      : categories.some((category) => category.key === categoryFilter)
+        ? categoryFilter
+        : null;
+  const activeCategoryLabel = categories.find(
+    (category) => category.key === activeCategory
+  )?.label;
+  const matchesCategory = (item: PlanItem) =>
+    activeCategory === null
+      ? true
+      : activeCategory === NO_CATEGORY
+        ? item.tags.length === 0
+        : item.tags.some((tag) => normalizeTagKey(tag) === activeCategory);
+  const shownItems = yearItems.filter(matchesCategory);
+
+  const anytime = shownItems.filter((item) => item.month === null);
   const pick = yearItems.find((item) => item.isBookOfTheYear);
   const finished = yearItems.filter((item) => item.status === "finished").length;
   const reading = yearItems.filter((item) => item.status === "reading").length;
@@ -748,8 +966,14 @@ export default function ReadingPlan({
 
   if (!isOwnProfile && !isPending && items.length === 0) return null;
 
+  // Adding while a category is selected starts with that category picked.
   const openAdd = (month: number | null) =>
-    setDialog({ mode: "add", year: activeYear, month });
+    setDialog({
+      mode: "add",
+      year: activeYear,
+      month,
+      tags: activeCategoryLabel ? [activeCategoryLabel] : undefined,
+    });
   const openEdit = (item: PlanItem) => setDialog({ mode: "edit", item });
 
   return (
@@ -781,7 +1005,10 @@ export default function ReadingPlan({
                 type="button"
                 role="radio"
                 aria-checked={option === activeYear}
-                onClick={() => setYear(option)}
+                onClick={() => {
+                  setYear(option);
+                  setCategoryFilter(null);
+                }}
                 className={cn(
                   "shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors",
                   option === activeYear
@@ -820,6 +1047,7 @@ export default function ReadingPlan({
                 year={activeYear}
                 pick={pick}
                 candidates={yearItems}
+                readBooks={readBooks}
                 isOwner={isOwnProfile}
                 onEdit={openEdit}
                 onCrown={(item) => {
@@ -827,6 +1055,16 @@ export default function ReadingPlan({
                   trackEvent("book_of_the_year_set", {
                     year: item.year,
                     source: "picker",
+                  });
+                }}
+                onCrownReadBook={(book) => {
+                  crownTrackedBook.mutate({
+                    bookId: book._id,
+                    year: activeYear,
+                  });
+                  trackEvent("book_of_the_year_set", {
+                    year: activeYear,
+                    source: "read_books",
                   });
                 }}
                 onAdd={() => openAdd(null)}
@@ -862,6 +1100,62 @@ export default function ReadingPlan({
               </div>
             </div>
 
+            {categories.length > 0 && (
+              <div
+                role="radiogroup"
+                aria-label="Filter by category"
+                className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {[
+                  { key: null, label: "All", count: yearItems.length },
+                  ...categories,
+                  ...(uncategorizedCount > 0
+                    ? [
+                        {
+                          key: NO_CATEGORY,
+                          label: "No category",
+                          count: uncategorizedCount,
+                        },
+                      ]
+                    : []),
+                ].map((option) => {
+                  const selected = option.key === activeCategory;
+                  return (
+                    <button
+                      key={option.key ?? "all"}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        setCategoryFilter(option.key);
+                        if (option.key) {
+                          trackEvent("plan_category_filtered", {
+                            uncategorized: option.key === NO_CATEGORY,
+                          });
+                        }
+                      }}
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                        selected
+                          ? "border-foreground bg-foreground text-background"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {option.label}
+                      <span
+                        className={cn(
+                          "tabular-nums",
+                          selected ? "text-background/70" : "text-muted-foreground/70"
+                        )}
+                      >
+                        {option.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {anytime.length > 0 && (
               <MonthTile
                 label={`Any time in ${activeYear}`}
@@ -877,7 +1171,7 @@ export default function ReadingPlan({
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {MONTHS.map((month) => {
-                const monthItems = yearItems.filter(
+                const monthItems = shownItems.filter(
                   (item) => item.month === month.value
                 );
                 const isCurrent =
@@ -926,7 +1220,11 @@ export default function ReadingPlan({
       >
         {dialog && (
           <PlanDialog
-            key={dialog.mode === "edit" ? dialog.item._id : `add-${dialog.month}`}
+            key={
+              dialog.mode === "edit"
+                ? dialog.item._id
+                : `add-${dialog.month}-${dialog.tags?.join(",") ?? ""}`
+            }
             state={dialog}
             yearOptions={yearOptions}
             onClose={() => setDialog(null)}
@@ -1023,14 +1321,14 @@ export function ReadingPlanPreview({
         <div className="space-y-3">
           {pick && (
             <div className="flex items-center gap-3 rounded-lg border border-amber-300/60 bg-gradient-to-br from-amber-50 to-orange-50 p-3 dark:border-amber-500/30 dark:from-amber-500/10 dark:to-orange-500/5">
-              <BookSpine title={pick.title} className="h-12 w-9" />
+              <PlanSpine item={pick} className="h-12 w-9" />
               <div className="min-w-0">
                 <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
                   <Crown className="h-3 w-3" />
                   Book of the year {pick.year}
                 </p>
                 <p className="truncate text-sm font-semibold text-foreground">
-                  {pick.title}
+                  {displayTitle(pick)}
                 </p>
                 {pick.author && (
                   <p className="truncate text-xs text-muted-foreground">
@@ -1049,13 +1347,18 @@ export function ReadingPlanPreview({
               <ul className="divide-y divide-border">
                 {upNext.map((item) => (
                   <li key={item._id} className="flex items-center gap-3 py-2">
-                    <BookSpine title={item.title} className="h-9 w-6" />
+                    <PlanSpine item={item} className="h-9 w-6" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-foreground">
-                        {item.title}
+                        {displayTitle(item)}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {[item.author, whenLabel(item)].filter(Boolean).join(" · ")}
+                        {[
+                          isCategoryOnly(item) ? "Any book" : item.author,
+                          whenLabel(item),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </p>
                     </div>
                     <StatusBadge item={item} />

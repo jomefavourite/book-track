@@ -9,7 +9,7 @@ export default function Loading() {
   return (
     <>
       <Navigation />
-      <div className="mx-auto max-w-6xl p-6">
+      <div className="mx-auto max-w-6xl px-3 pb-8 pt-4 sm:px-6 sm:pt-6">
         <ProfileSkeleton />
       </div>
     </>

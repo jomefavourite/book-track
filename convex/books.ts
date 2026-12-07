@@ -804,6 +804,14 @@ export const deleteBook = mutation({
       await ctx.db.delete(note._id);
     }
 
+    const bookWords = await ctx.db
+      .query("bookWords")
+      .withIndex("by_book", (q) => q.eq("bookId", args.bookId))
+      .collect();
+    for (const word of bookWords) {
+      await ctx.db.delete(word._id);
+    }
+
     // Delete the book
     await ctx.db.delete(args.bookId);
   },

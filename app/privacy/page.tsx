@@ -54,6 +54,16 @@ export default function PrivacyPage() {
           combined reflection publicly.
         </p>
         <p>
+          <strong>Saved words.</strong>{" "}Words you save from a book and any
+          meanings you add. They follow the book&apos;s visibility: public when
+          the book is public, private when it isn&apos;t.
+        </p>
+        <p>
+          <strong>Reading plan and wishlist.</strong>{" "}Books you plan to read
+          or would like to get, with any authors, notes and links you add. Each
+          one is shown on your public profile unless you mark it private.
+        </p>
+        <p>
           <strong>Community activity.</strong>{" "}Communities you create or join,
           your role in them, invite links you create, and anything you add as
           a community owner or admin (names, descriptions, logos, cover images,
@@ -178,7 +188,8 @@ export default function PrivacyPage() {
         <p>
           We keep your account data for as long as your account exists. When
           your account is deleted, we delete your profile, books, reading
-          logs, reflection notes, tags, reminder settings and push
+          logs, reflection notes, saved words, reading plan, wishlist, tags,
+          reminder settings and push
           subscriptions from our live database, and delete your account
           from our authentication provider. Copies may stay in encrypted
           backups for a short time until they expire. Analytics data
