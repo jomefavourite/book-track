@@ -593,7 +593,7 @@ export const sendTestPush = action({
       endpoint: subscription.endpoint,
       p256dh: subscription.p256dh,
       auth: subscription.auth,
-      title: "Book-Trackr test notification",
+      title: "Test notification",
       body: "Push is connected. Your daily reminders can reach this device now.",
       url: "/dashboard/settings",
       tag: "book-trackr-test",

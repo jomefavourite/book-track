@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { format, parse } from "date-fns";
 import { Flame, Trophy } from "lucide-react";
+import { SkeletonText } from "@/components/ui/skeleton";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import {
@@ -68,40 +69,24 @@ export default function ReadingHeatmap({
   const [range, setRange] = useState<HeatmapRange>("last-year");
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [availableWidth, setAvailableWidth] = useState(0);
 
   const data = useMemo(() => activity ?? [], [activity]);
   const heatmap = useMemo(() => buildHeatmap(data, range), [data, range]);
   const streaks = useMemo(() => getStreaks(data), [data]);
   const years = useMemo(() => getActivityYears(data), [data]);
 
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setAvailableWidth(entry.contentRect.width)
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
   const weekCount = heatmap.weeks.length;
-  const cellSize = availableWidth
-    ? Math.max(
-        MIN_CELL,
-        Math.min(
-          MAX_CELL,
-          Math.floor((availableWidth - WEEKDAY_COLUMN) / weekCount - GAP)
-        )
-      )
-    : MIN_CELL;
+  // Cells fill the card's width between MIN_CELL and MAX_CELL. Sized in CSS
+  // from the container's width (cqw) rather than measured in JS, so the grid
+  // has its final size on the first paint, server render included.
+  const cellSize = `clamp(${MIN_CELL}px, calc((100cqw - ${WEEKDAY_COLUMN}px) / ${weekCount} - ${GAP}px), ${MAX_CELL}px)`;
   const cellStyle = { width: cellSize, height: cellSize };
 
   // Narrow screens scroll the grid; start at the most recent weeks.
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollLeft = el.scrollWidth;
-  }, [heatmap, cellSize]);
+  }, [heatmap]);
 
   // The tooltip is fixed-positioned, so drop it when anything scrolls or when
   // the reader taps elsewhere (touch has no mouseleave).
@@ -154,7 +139,9 @@ export default function ReadingHeatmap({
             Reading activity
           </h2>
           {activity === undefined ? (
-            <div className="mt-1 h-4 w-48 animate-pulse rounded bg-muted" />
+            <p className="mt-0.5 text-sm">
+              <SkeletonText>00 reading days in the last year · 00,000 pages</SkeletonText>
+            </p>
           ) : (
             <p className="mt-0.5 text-sm text-muted-foreground">
               {plural(heatmap.readingDays, "reading day", "reading days")}{" "}
@@ -202,6 +189,7 @@ export default function ReadingHeatmap({
         <div
           ref={scrollRef}
           className="overflow-x-auto pb-1 [scrollbar-width:thin]"
+          style={{ containerType: "inline-size" }}
         >
           <div
             className="inline-flex min-w-full justify-center"
@@ -236,7 +224,9 @@ export default function ReadingHeatmap({
                   <span
                     key={`${month.weekIndex}-${month.label}`}
                     className="absolute top-0 whitespace-nowrap text-[10px] leading-none text-muted-foreground"
-                    style={{ left: month.weekIndex * (cellSize + GAP) }}
+                    style={{
+                      left: `calc(${month.weekIndex} * (${cellSize} + ${GAP}px))`,
+                    }}
                   >
                     {month.label}
                   </span>
@@ -308,7 +298,11 @@ export default function ReadingHeatmap({
             </span>
             <div>
               <p className="text-lg font-bold leading-tight tabular-nums text-foreground">
-                {plural(streaks.current, "day", "days")}
+                {activity === undefined ? (
+                  <SkeletonText>0 days</SkeletonText>
+                ) : (
+                  plural(streaks.current, "day", "days")
+                )}
               </p>
               <p className="text-xs text-muted-foreground">Current streak</p>
             </div>
@@ -319,7 +313,11 @@ export default function ReadingHeatmap({
             </span>
             <div>
               <p className="text-lg font-bold leading-tight tabular-nums text-foreground">
-                {plural(streaks.longest, "day", "days")}
+                {activity === undefined ? (
+                  <SkeletonText>00 days</SkeletonText>
+                ) : (
+                  plural(streaks.longest, "day", "days")
+                )}
               </p>
               <p className="text-xs text-muted-foreground">Longest streak</p>
             </div>

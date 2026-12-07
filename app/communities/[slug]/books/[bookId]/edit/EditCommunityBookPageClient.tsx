@@ -20,7 +20,7 @@ import {
   parseDateFromStorage,
 } from "@/lib/dateUtils";
 import { calculateDailyPages } from "@/lib/readingCalculator";
-import TagInput from "@/components/TagInput";
+import CategoryPicker from "@/components/CategoryPicker";
 import { sanitizeTags } from "@/lib/bookTags";
 import { useUser } from "@clerk/nextjs";
 
@@ -304,12 +304,24 @@ export default function EditCommunityBookPageClient() {
                     />
                   </label>
 
-                  <div className="sm:col-span-2">
-                    <TagInput
+                  <div className="space-y-2 sm:col-span-2">
+                    <label
+                      htmlFor="community-book-tags"
+                      className="block text-sm font-medium text-foreground"
+                    >
+                      Tags <span className="text-muted-foreground">(optional)</span>
+                    </label>
+                    <CategoryPicker
+                      id="community-book-tags"
                       value={tags}
                       onChange={setTags}
-                      suggestions={savedTags.map((t) => t.label)}
+                      savedCategories={savedTags.map((t) => t.label)}
+                      kind="tag"
                     />
+                    <p className="text-xs text-muted-foreground">
+                      Topics like Finance or Relationships. Members who track
+                      this book get the same tags.
+                    </p>
                   </div>
 
                   <div className="space-y-2 sm:col-span-2">

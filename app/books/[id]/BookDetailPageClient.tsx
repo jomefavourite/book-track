@@ -27,13 +27,15 @@ import { Card } from "@/components/ui/card";
 import CalendarView from "@/components/CalendarView";
 import DaysView from "@/components/DaysView";
 import BookGeneralNote from "@/components/BookGeneralNote";
+import BookWords from "@/components/BookWords";
 import Navigation from "@/components/Navigation";
 import { BookDetailSkeleton } from "@/components/CommunityCardSkeleton";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  BookA,
   BookOpenText,
   CalendarDays,
   Check,
@@ -92,6 +94,8 @@ function SummaryStat({
   );
 }
 
+type BookView = "schedule" | "reflections" | "words";
+
 const META_CHIP =
   "inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-1";
 
@@ -103,8 +107,14 @@ export default function BookDetailPage() {
   const bookId = params.id as Id<"books">;
   const [copied, setCopied] = useState(false);
   const [copiedReflections, setCopiedReflections] = useState(false);
-  const [bookView, setBookView] = useState<"schedule" | "reflections">(
-    "schedule"
+  // ?view=words / ?view=reflections opens that tab (e.g. from the profile's
+  // Words list). Only the initial tab; switching tabs doesn't touch the URL.
+  const searchParams = useSearchParams();
+  const initialView = searchParams.get("view");
+  const [bookView, setBookView] = useState<BookView>(
+    initialView === "words" || initialView === "reflections"
+      ? initialView
+      : "schedule"
   );
   const [markCompleteOpen, setMarkCompleteOpen] = useState(false);
   const [clearMarkCompleteOpen, setClearMarkCompleteOpen] = useState(false);
@@ -368,6 +378,14 @@ export default function BookDetailPage() {
 
   const isCommunityBook = !!book?.communityBookId;
   const canSeeReflections = canEdit || isPublicBook;
+
+  // Saved words share the book's visibility. Visitors only get the tab when
+  // there is something to read.
+  const { data: savedWords = [] } = useQuery({
+    ...convexQuery(api.bookWords.getWordsForBook, { bookId }),
+    enabled: Boolean(canSeeReflections),
+  });
+  const showWordsTab = canEdit || (isPublicBook && savedWords.length > 0);
   const dailyNotesVisibility: "public" | "community" | "private" =
     book?.shareMergedReflection
       ? "public"
@@ -840,13 +858,16 @@ export default function BookDetailPage() {
           <div
             role="tablist"
             aria-label="Book view"
-            className="mb-3 inline-flex rounded-full bg-muted p-1"
+            className="mb-3 inline-flex max-w-full overflow-x-auto rounded-full bg-muted p-1"
           >
             {(
               [
                 { value: "schedule", label: "Schedule", Icon: CalendarDays },
                 { value: "reflections", label: "Reflections", Icon: BookOpenText },
-              ] as const
+                ...(showWordsTab
+                  ? [{ value: "words", label: "Words", Icon: BookA }]
+                  : []),
+              ] as { value: BookView; label: string; Icon: typeof BookA }[]
             ).map((tab) => (
               <button
                 key={tab.value}
@@ -854,17 +875,22 @@ export default function BookDetailPage() {
                 role="tab"
                 aria-selected={bookView === tab.value}
                 onClick={() => setBookView(tab.value)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors sm:px-3.5 ${
                   bookView === tab.value
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <tab.Icon className="h-4 w-4" />
+                <tab.Icon className="hidden h-4 w-4 sm:block" />
                 {tab.label}
                 {tab.value === "reflections" && reflections.length > 0 && (
                   <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">
                     {reflections.length}
+                  </span>
+                )}
+                {tab.value === "words" && savedWords.length > 0 && (
+                  <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">
+                    {savedWords.length}
                   </span>
                 )}
               </button>
@@ -872,7 +898,15 @@ export default function BookDetailPage() {
           </div>
         )}
 
-        {canSeeReflections && bookView === "reflections" ? (
+        {showWordsTab && bookView === "words" ? (
+          <Card className="p-0">
+            <BookWords
+              bookId={bookId}
+              canEdit={canEdit}
+              bookIsPublic={Boolean(book.isPublic)}
+            />
+          </Card>
+        ) : canSeeReflections && bookView === "reflections" ? (
           <Card className="divide-y divide-border p-0">
             <BookGeneralNote
               bookId={bookId}

@@ -1,5 +1,6 @@
 import { Card } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonText } from "@/components/ui/skeleton";
+import ReadingHeatmap from "@/components/ReadingHeatmap";
 
 /** Mirrors the compact community card: brand strip, logo + name + meta line, description, buttons. */
 export default function CommunityCardSkeleton() {
@@ -231,34 +232,87 @@ export function BookDetailSkeleton() {
 }
 
 /** Profile: hero with stats, tab bar, activity heatmap, two overview cards. */
+/**
+ * Mirrors the loaded profile (UserProfilePageClient) box for box: same hero,
+ * stats row, tab bar and Reading activity card, so nothing jumps when the data
+ * arrives. Keep the classes in step with that page.
+ */
 export function ProfileSkeleton() {
   return (
     <div aria-hidden="true">
-      <HeroSkeleton avatarClassName="h-20 w-20 rounded-full sm:h-24 sm:w-24" stats={4} actions={2} />
-      <div className="mt-4 flex gap-4 border-b border-border pb-3 sm:mt-6">
-        <Skeleton className="h-5 w-20" />
-        <Skeleton className="h-5 w-16" />
-        <Skeleton className="h-5 w-12" />
-      </div>
-      <Skeleton className="mt-6 h-6 w-40" />
-      <Skeleton className="mt-2 h-4 w-56" />
-      <Card className="mt-3 p-4 sm:p-5">
-        <Skeleton className="h-28 w-full rounded-md" />
-        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4">
-          <Skeleton className="h-10 w-32" />
-          <Skeleton className="h-10 w-32" />
+      <Card className="overflow-hidden">
+        <Skeleton className="h-20 w-full rounded-none sm:h-24" />
+        <div className="px-4 pb-4 sm:px-6">
+          <div className="-mt-10 flex items-end justify-between gap-3 sm:-mt-12">
+            <Skeleton className="h-20 w-20 shrink-0 rounded-full ring-4 ring-card sm:h-24 sm:w-24" />
+            <div className="flex gap-2 pb-1">
+              <Skeleton className="h-9 w-20 rounded-full sm:w-32" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <p className="text-2xl font-bold tracking-tight sm:text-3xl">
+              <SkeletonText>Reader name</SkeletonText>
+            </p>
+            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+              <SkeletonText>Public reading tracker</SkeletonText>
+              {/* Extra width stands in for the calendar icon. */}
+              <SkeletonText>Reading since Jan 2026 xx</SkeletonText>
+            </p>
+            <Skeleton className="mt-3 h-[34px] w-36 rounded-full" />
+          </div>
         </div>
+        <ProfileStatsSkeleton />
       </Card>
-      <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {Array.from({ length: 2 }).map((_, index) => (
-          <Card key={index} className="space-y-3 p-4 sm:p-5">
-            <Skeleton className="h-5 w-36" />
-            <Skeleton className="h-10 w-full rounded-md" />
-            <Skeleton className="h-10 w-full rounded-md" />
-            <Skeleton className="h-10 w-full rounded-md" />
-          </Card>
-        ))}
+
+      <div className="mt-4 sm:mt-6">
+        <div className="-mx-3 flex gap-1 border-b border-border px-3 sm:mx-0 sm:px-0">
+          {["Overview", "Books", "Plan"].map((label) => (
+            <span
+              key={label}
+              className="flex flex-1 justify-center px-2.5 py-3 text-sm font-medium sm:flex-none sm:px-4"
+            >
+              <SkeletonText>{label}</SkeletonText>
+            </span>
+          ))}
+        </div>
       </div>
+
+      <div className="mt-5 space-y-5 sm:mt-6">
+        <ReadingHeatmap activity={undefined} isOwnProfile={false} />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {Array.from({ length: 2 }).map((_, index) => (
+            <Card key={index} className="space-y-3 p-4 sm:p-5">
+              <Skeleton className="h-5 w-36" />
+              <Skeleton className="h-10 w-full rounded-md" />
+              <Skeleton className="h-10 w-full rounded-md" />
+              <Skeleton className="h-10 w-full rounded-md" />
+            </Card>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The profile hero's stats row while its numbers load. */
+export function ProfileStatsSkeleton() {
+  return (
+    <div className="grid grid-cols-4 divide-x divide-border border-t border-border sm:grid-cols-5">
+      {["Books", "Completed", "Reading", "Pages read", "Avg. progress"].map(
+        (label, index) => (
+          <div
+            key={label}
+            className={`px-2 py-3 text-center sm:px-4 ${index === 4 ? "hidden sm:block" : ""}`}
+          >
+            <p className="text-lg font-bold leading-tight sm:text-xl">
+              <SkeletonText>000</SkeletonText>
+            </p>
+            <p className="mt-0.5 text-[11px] sm:text-xs">
+              <SkeletonText>{label}</SkeletonText>
+            </p>
+          </div>
+        )
+      )}
     </div>
   );
 }

@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Id } from "@/convex/_generated/dataModel";
 import { useEffect } from "react";
 import DatePicker from "@/components/DatePicker";
-import TagInput from "@/components/TagInput";
+import CategoryPicker from "@/components/CategoryPicker";
 import { sanitizeTags } from "@/lib/bookTags";
 import { trackActionFailed, trackEvent } from "@/lib/analytics";
 
@@ -217,6 +217,9 @@ export default function BookForm({
     setPrefilledPlanId(plannedBook._id);
     if (!name) setName(plannedBook.title);
     if (!author && plannedBook.author) setAuthor(plannedBook.author);
+    if (tags.length === 0 && plannedBook.tags?.length) {
+      setTags(plannedBook.tags);
+    }
     if (!totalPages && plannedBook.totalPages) {
       setTotalPages(plannedBook.totalPages.toString());
     }
@@ -592,11 +595,26 @@ export default function BookForm({
           />
         </div>
 
-        <TagInput
-          value={tags}
-          onChange={setTags}
-          suggestions={savedTags.map((t) => t.label)}
-        />
+        <div>
+          <label
+            htmlFor="book-tags"
+            className="block text-sm font-medium text-foreground"
+          >
+            Tags <span className="text-muted-foreground">(optional)</span>
+          </label>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Add topics like Finance or Relationships to group books on your profile
+          </p>
+          <div className="mt-2">
+            <CategoryPicker
+              id="book-tags"
+              value={tags}
+              onChange={setTags}
+              savedCategories={savedTags.map((t) => t.label)}
+              kind="tag"
+            />
+          </div>
+        </div>
 
         {!chapterOnlyMode && (
           <div>

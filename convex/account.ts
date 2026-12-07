@@ -66,6 +66,31 @@ export const deleteMyAccount = mutation({
       await ctx.db.delete(note._id);
     }
 
+    const bookWords = await ctx.db
+      .query("bookWords")
+      .withIndex("by_user", (q) => q.eq("userId", clerkId))
+      .collect();
+    for (const word of bookWords) {
+      await ctx.db.delete(word._id);
+    }
+
+    // Reading plan and wishlist.
+    const plannedBooks = await ctx.db
+      .query("plannedBooks")
+      .withIndex("by_user", (q) => q.eq("userId", clerkId))
+      .collect();
+    for (const plan of plannedBooks) {
+      await ctx.db.delete(plan._id);
+    }
+
+    const wishlistBooks = await ctx.db
+      .query("wishlistBooks")
+      .withIndex("by_user", (q) => q.eq("userId", clerkId))
+      .collect();
+    for (const item of wishlistBooks) {
+      await ctx.db.delete(item._id);
+    }
+
     const books = await ctx.db
       .query("books")
       .withIndex("by_user", (q) => q.eq("userId", clerkId))

@@ -1,0 +1,134 @@
+<!doctype html>
+<!--
+  Source for public/og-image-v2.png, the 1200×630 image shown when a BookTrackr
+  link is shared (Open Graph / X cards). Edit this file, then screenshot the
+  1200×630 #card element at device scale 1 and save it over the PNG. When the
+  image changes, rename the PNG and update DEFAULT_OG_IMAGE in lib/metadata.ts
+  so WhatsApp, LinkedIn and others fetch the new one instead of a cached copy.
+-->
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #000; }
+  #card {
+    position: relative;
+    width: 1200px;
+    height: 630px;
+    overflow: hidden;
+    font-family: "Geist", system-ui, sans-serif;
+    color: #fafafa;
+    background:
+      radial-gradient(900px 500px at 88% 30%, rgba(16, 185, 129, 0.16), transparent 60%),
+      radial-gradient(700px 420px at 100% 100%, rgba(59, 130, 246, 0.14), transparent 60%),
+      #18181b;
+    display: flex;
+    padding: 64px 72px;
+  }
+  .left { flex: 1; display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .brand span { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; }
+  h1 {
+    margin-top: 56px;
+    font-size: 74px;
+    line-height: 1.02;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+  }
+  h1 em { font-style: normal; background: linear-gradient(90deg, #10b981, #3b82f6); -webkit-background-clip: text; color: transparent; }
+  .sub { margin-top: 28px; font-size: 28px; color: #a1a1aa; font-weight: 500; }
+  .sub b { color: #e4e4e7; font-weight: 500; }
+  .foot { margin-top: auto; display: flex; align-items: center; gap: 14px; font-size: 24px; font-weight: 600; }
+  .pill { padding: 8px 16px; border-radius: 999px; background: rgba(16,185,129,0.15); color: #34d399; font-size: 20px; font-weight: 600; }
+  .url { color: #e4e4e7; }
+
+  /* Product preview */
+  .right { width: 430px; display: flex; align-items: center; justify-content: flex-end; }
+  .stack { position: relative; width: 400px; }
+  .panel {
+    border-radius: 24px;
+    background: #ffffff;
+    color: #18181b;
+    padding: 28px;
+    box-shadow: 0 30px 80px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.08);
+  }
+  .label { font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #71717a; }
+  .book { margin-top: 14px; display: flex; gap: 18px; align-items: center; }
+  .cover {
+    width: 64px; height: 92px; border-radius: 6px; flex-shrink: 0;
+    background: linear-gradient(160deg, #065f46, #10b981);
+    box-shadow: inset -6px 0 0 rgba(0,0,0,0.18);
+  }
+  .title { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+  .author { margin-top: 4px; font-size: 18px; color: #71717a; }
+  .today { margin-top: 24px; display: flex; justify-content: space-between; align-items: baseline; }
+  .today b { font-size: 22px; font-weight: 700; }
+  .today span { font-size: 18px; color: #71717a; font-weight: 500; }
+  .bar { margin-top: 12px; height: 12px; border-radius: 999px; background: #f4f4f5; overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; }
+  .bar .done { width: 52%; background: #10b981; }
+  .bar .now { width: 12%; background: #3b82f6; }
+  .streak {
+    position: absolute; left: -54px; bottom: -84px;
+    display: flex; align-items: center; gap: 14px;
+    padding: 16px 22px 16px 18px;
+    border-radius: 18px;
+    background: #27272a;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.1);
+  }
+  .flame { width: 40px; height: 40px; border-radius: 12px; background: rgba(249,115,22,0.18); display: flex; align-items: center; justify-content: center; }
+  .streak b { display: block; font-size: 24px; font-weight: 700; }
+  .week { display: flex; gap: 6px; margin-top: 6px; }
+  .week i { width: 14px; height: 14px; border-radius: 4px; background: #10b981; }
+  .week i.off { background: #3f3f46; }
+</style>
+</head>
+<body>
+  <div id="card">
+    <div class="left">
+      <div class="brand">
+        <img src="../public/icon.svg" alt="" />
+        <span>BookTrackr</span>
+      </div>
+      <h1>Finish more books,<br /><em>together.</em></h1>
+      <p class="sub"><b>Daily reading plans</b> · streaks · book clubs</p>
+      <div class="foot">
+        <span class="url">booktrackr.app</span>
+        <span class="pill">Free</span>
+      </div>
+    </div>
+    <div class="right">
+      <div class="stack">
+        <div class="panel">
+          <p class="label">Today's reading</p>
+          <div class="book">
+            <div class="cover"></div>
+            <div>
+              <p class="title">The Long Way Home</p>
+              <p class="author">Chapter 9 of 16</p>
+            </div>
+          </div>
+          <div class="today">
+            <b>Pages 182 – 206</b>
+            <span>64% read</span>
+          </div>
+          <div class="bar"><i class="done"></i><i class="now"></i></div>
+        </div>
+        <div class="streak">
+          <div class="flame">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="#f97316"><path d="M12 2c1 3.5-1.5 5.2-3 7.4C7.6 11.5 7 13 7 14.6 7 18.1 9.2 21 12 21s5-2.4 5-5.6c0-2-.9-3.6-2-4.9-.3 1.4-1 2.3-2 2.8.6-3.8-.2-7.9-1-11.3z"/></svg>
+          </div>
+          <div>
+            <b>12-day streak</b>
+            <div class="week"><i></i><i></i><i></i><i></i><i></i><i></i><i class="off"></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

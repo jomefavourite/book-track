@@ -12,7 +12,7 @@
  * (navigator.serviceWorker.register("/sw.js")).
  */
 
-const DEFAULT_TITLE = "Book-Trackr";
+const DEFAULT_TITLE = "BookTrackr";
 const DEFAULT_BODY =
   "You have reading planned for today. Open the app to log your progress.";
 const DEFAULT_URL = "/dashboard";

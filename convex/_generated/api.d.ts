@@ -12,6 +12,7 @@ import type * as account from "../account.js";
 import type * as authHelpers from "../authHelpers.js";
 import type * as bookNotes from "../bookNotes.js";
 import type * as bookProgress from "../bookProgress.js";
+import type * as bookWords from "../bookWords.js";
 import type * as books from "../books.js";
 import type * as communities from "../communities.js";
 import type * as communityBookRules from "../communityBookRules.js";
@@ -32,6 +33,7 @@ import type * as reminders from "../reminders.js";
 import type * as remindersSend from "../remindersSend.js";
 import type * as userTags from "../userTags.js";
 import type * as users from "../users.js";
+import type * as wishlist from "../wishlist.js";
 
 import type {
   ApiFromModules,
@@ -44,6 +46,7 @@ declare const fullApi: ApiFromModules<{
   authHelpers: typeof authHelpers;
   bookNotes: typeof bookNotes;
   bookProgress: typeof bookProgress;
+  bookWords: typeof bookWords;
   books: typeof books;
   communities: typeof communities;
   communityBookRules: typeof communityBookRules;
@@ -64,6 +67,7 @@ declare const fullApi: ApiFromModules<{
   remindersSend: typeof remindersSend;
   userTags: typeof userTags;
   users: typeof users;
+  wishlist: typeof wishlist;
 }>;
 
 /**

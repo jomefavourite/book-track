@@ -47,6 +47,7 @@ export const metadata: Metadata = {
     description: DEFAULT_DESCRIPTION,
     url: "/",
     siteName: SITE_NAME,
+    locale: "en_US",
     type: "website",
     images: [
       {

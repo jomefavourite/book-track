@@ -10,8 +10,8 @@ import {
 } from "@/lib/metadata";
 
 export const metadata: Metadata = createPageMetadata({
-  title: `${SITE_NAME} — Track Your Reading Journey`,
-  description: "Plan, track and share reading progress.",
+  title: `${SITE_NAME} | Reading Tracker`,
+  description: DEFAULT_DESCRIPTION,
   path: "/",
   absoluteTitle: true,
 });
