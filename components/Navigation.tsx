@@ -13,6 +13,7 @@ import {
   Bell,
   Check,
   Compass,
+  Heart,
   Home,
   LogIn,
   LogOut,
@@ -36,6 +37,7 @@ import {
   type NavKey,
 } from "@/components/navItems";
 import { trackEvent } from "@/lib/analytics";
+import { SUPPORT_URL } from "@/lib/metadata";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -130,6 +132,18 @@ function FeedbackItems() {
           <span className="flex-1 text-sm">
             Follow on Instagram: @booktrackr.app
           </span>
+        </a>
+      </DropdownMenuItem>
+      <DropdownMenuItem asChild>
+        <a
+          href={SUPPORT_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => trackEvent("support_link_clicked", { location: "menu" })}
+          className="flex cursor-pointer items-center gap-2.5 py-2.5"
+        >
+          <Heart className="h-4 w-4 shrink-0 text-[#75452d] dark:text-[#d99a72]" />
+          <span className="flex-1 text-sm">Buy me a malt</span>
         </a>
       </DropdownMenuItem>
     </>
