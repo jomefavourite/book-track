@@ -227,3 +227,6 @@ export async function getPublicLibraryMetadata() {
     return null;
   }
 }
+
+/** Where readers can chip in to support BookTrackr. */
+export const SUPPORT_URL = "https://buymeamalt.com/@favouritejome";
