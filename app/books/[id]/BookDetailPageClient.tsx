@@ -56,6 +56,7 @@ import {
   CircleStop,
   Share2,
   TrendingUp,
+  Undo2,
   Users,
 } from "lucide-react";
 import { getBookStatus } from "@/lib/bookStatus";
@@ -119,6 +120,7 @@ export default function BookDetailPage() {
   const [markCompleteOpen, setMarkCompleteOpen] = useState(false);
   const [clearMarkCompleteOpen, setClearMarkCompleteOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const [undoResetOpen, setUndoResetOpen] = useState(false);
   const [staleReflectionsOpen, setStaleReflectionsOpen] = useState(false);
   const {
     data: book,
@@ -343,6 +345,13 @@ export default function BookDetailPage() {
     mutationFn: resetBookMutation,
     onSuccess: invalidateBookProgressQueries,
   });
+
+  const undoResetBookMutation = useConvexMutation(api.books.undoResetBook);
+  const { mutateAsync: undoResetBook, isPending: undoResetPending } =
+    useMutation({
+      mutationFn: undoResetBookMutation,
+      onSuccess: invalidateBookProgressQueries,
+    });
 
   const setMergedReflectionSharingMutation = useConvexMutation(
     api.books.setMergedReflectionSharing
@@ -574,6 +583,16 @@ export default function BookDetailPage() {
                         Reset
                       </DropdownMenuItem>
                     )}
+                    {canEdit &&
+                      !isCommunityBook &&
+                      (book.resetGeneration ?? 0) > 0 && (
+                        <DropdownMenuItem
+                          onClick={() => setUndoResetOpen(true)}
+                        >
+                          <Undo2 className="mr-2 h-4 w-4" />
+                          Undo reset
+                        </DropdownMenuItem>
+                      )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -1236,6 +1255,45 @@ export default function BookDetailPage() {
               }}
             >
               {resetPending ? "Resetting…" : "Reset book"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={undoResetOpen} onOpenChange={setUndoResetOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Undo the last reset?</DialogTitle>
+            <DialogDescription>
+              This brings back your previous reading: its dates, read and missed
+              days, and reflections count toward progress again. Anything
+              you&apos;ve logged since the reset is hidden, not deleted.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setUndoResetOpen(false)}
+              disabled={undoResetPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={undoResetPending || !user?.id}
+              onClick={async () => {
+                if (!user?.id) return;
+                try {
+                  await undoResetBook({ bookId });
+                  trackEvent("book_reset_undone");
+                  setUndoResetOpen(false);
+                } catch (e) {
+                  console.error(e);
+                }
+              }}
+            >
+              {undoResetPending ? "Undoing…" : "Undo reset"}
             </Button>
           </DialogFooter>
         </DialogContent>
