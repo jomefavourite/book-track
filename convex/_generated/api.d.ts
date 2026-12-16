@@ -31,6 +31,7 @@ import type * as readingPlans from "../readingPlans.js";
 import type * as readingSessions from "../readingSessions.js";
 import type * as reminders from "../reminders.js";
 import type * as remindersSend from "../remindersSend.js";
+import type * as resetUndo from "../resetUndo.js";
 import type * as userTags from "../userTags.js";
 import type * as users from "../users.js";
 import type * as wishlist from "../wishlist.js";
@@ -65,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   readingSessions: typeof readingSessions;
   reminders: typeof reminders;
   remindersSend: typeof remindersSend;
+  resetUndo: typeof resetUndo;
   userTags: typeof userTags;
   users: typeof users;
   wishlist: typeof wishlist;

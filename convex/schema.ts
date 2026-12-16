@@ -79,6 +79,27 @@ export default defineSchema({
     resetGeneration: v.optional(v.number()),
     /** Timestamp of the most recent reset */
     lastResetAt: v.optional(v.number()),
+    /**
+     * One entry per reset still undoable, oldest first: the cycle that reset
+     * left and its dates, so "Undo reset" can restore them. See resetUndo.ts
+     */
+    resetSnapshots: v.optional(
+      v.array(
+        v.object({
+          generation: v.number(),
+          startDate: v.string(),
+          endDate: v.string(),
+          readingMode: v.union(v.literal("calendar"), v.literal("fixed-days")),
+          startMonth: v.optional(v.string()),
+          endMonth: v.optional(v.string()),
+          startYear: v.optional(v.number()),
+          endYear: v.optional(v.number()),
+          daysToRead: v.optional(v.number()),
+          markedCompleteAt: v.optional(v.number()),
+          lastResetAt: v.optional(v.number()),
+        })
+      )
+    ),
   })
     .index("by_user", ["userId"])
     .index("by_user_and_order", ["userId", "bookOrder"])

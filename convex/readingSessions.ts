@@ -602,7 +602,8 @@ export const getSessionByDate = query({
  * reduced to a count.
  *
  * Sessions from earlier reset cycles are kept on purpose: the reading still
- * happened on those days, even if it no longer counts toward progress.
+ * happened on those days, even if it no longer counts toward progress. Days
+ * from a cycle whose reset was undone are left out, as if it never happened.
  */
 export const getReadingActivity = query({
   args: {
@@ -639,6 +640,10 @@ export const getReadingActivity = query({
       if (!session.isRead || session.isMissed) continue;
       const book = bookById.get(session.bookId);
       if (!book) continue;
+      // Days from a cycle whose reset was undone never counted. Skip them.
+      if ((session.resetGeneration ?? 0) > (book.resetGeneration ?? 0)) {
+        continue;
+      }
 
       const day = byDate.get(session.date) ?? {
         books: 0,

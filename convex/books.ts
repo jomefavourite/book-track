@@ -18,6 +18,11 @@ import {
 import { normalizeTagKey, sanitizeTags } from "../lib/bookTags";
 import { getBookStatus } from "../lib/bookStatus";
 import { registerUserTags } from "./userTags";
+import {
+  nextResetGeneration,
+  planUndoReset,
+  snapshotForReset,
+} from "./resetUndo";
 import { getClerkId, requireClerkId } from "./authHelpers";
 import { scheduleReaderStatsRefresh } from "./readerStats";
 
@@ -670,15 +675,55 @@ export const resetBook = mutation({
     }
     await scheduleReaderStatsRefresh(ctx, userId);
 
-    const newGeneration = (book.resetGeneration ?? 0) + 1;
+    const sessions = await ctx.db
+      .query("readingSessions")
+      .withIndex("by_book", (q) => q.eq("bookId", args.bookId))
+      .collect();
 
     await ctx.db.patch(args.bookId, {
-      resetGeneration: newGeneration,
+      // Skips generations of undone cycles so their days stay hidden.
+      resetGeneration: nextResetGeneration(book, sessions),
+      resetSnapshots: [...(book.resetSnapshots ?? []), snapshotForReset(book)],
       lastResetAt: Date.now(),
       markedCompleteAt: undefined,
       startDate: args.startDate,
       endDate: args.startDate,
     });
+  },
+});
+
+/**
+ * Undoes the latest reset: brings back the previous reading cycle with its
+ * dates. Days logged since the reset are kept but hidden. See resetUndo.ts
+ */
+export const undoResetBook = mutation({
+  args: {
+    bookId: v.id("books"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireClerkId(ctx);
+
+    const book = await ctx.db.get(args.bookId);
+    if (!book) {
+      throw new Error("Book not found");
+    }
+
+    if (book.userId !== userId) {
+      throw new Error("Unauthorized");
+    }
+
+    const sessions = await ctx.db
+      .query("readingSessions")
+      .withIndex("by_book", (q) => q.eq("bookId", args.bookId))
+      .collect();
+
+    const plan = planUndoReset(book, sessions);
+    if (!plan) {
+      throw new Error("This book has no reset to undo");
+    }
+
+    await scheduleReaderStatsRefresh(ctx, userId);
+    await ctx.db.patch(args.bookId, plan.patch);
   },
 });
 
