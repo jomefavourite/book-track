@@ -5,6 +5,7 @@ import { format, addDays } from "date-fns";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { convexQuery, useConvexMutation } from "@convex-dev/react-query";
 import { api } from "@/convex/_generated/api";
+import { isDesktopViewport } from "@/lib/utils";
 import { Id, Doc } from "@/convex/_generated/dataModel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DayCardsSkeleton } from "@/components/CommunityCardSkeleton";
@@ -40,6 +41,8 @@ import { filterStaleSessions } from "@/lib/resetGeneration";
 import { trackEvent } from "@/lib/analytics";
 import ReadingTimer, { type TimerPhase } from "./ReadingTimer";
 import ReflectionNoteEditor from "./ReflectionNoteEditor";
+import DayDetailModal from "./DayDetailModal";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import {
   CommunityScheduleNoteCallout,
 } from "./CommunityScheduleNote";
@@ -432,6 +435,11 @@ export default function DaysView({
     });
     return map;
   }, [sessions]);
+
+  // Day shown in the day detail dialog. Checking a day off on desktop opens
+  // it so the reader can fix where they stopped.
+  const [dialogDateKey, setDialogDateKey] = useState<string | null>(null);
+  const [isDialogActionPending, setIsDialogActionPending] = useState(false);
 
   const days = useMemo(() => {
     return Array.from({ length: totalDays }, (_, i) => {
@@ -1204,6 +1212,102 @@ export default function DaysView({
     return session?.actualPages ?? session?.plannedPages ?? plannedPages;
   };
 
+  const runDialogAction = async (action: () => Promise<void>) => {
+    if (isDialogActionPending) return;
+    setIsDialogActionPending(true);
+    try {
+      await action();
+      // Make sure redistributed planned pages are visible afterwards.
+      await queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
+    } finally {
+      setIsDialogActionPending(false);
+    }
+  };
+
+  const closeDayDialog = () => {
+    if (!dialogDateKey) return;
+    // Save any pending input changes before closing (non-blocking)
+    if (chapterMode) {
+      void handleChapterInputBlur(dialogDateKey);
+    } else {
+      const inputValue = inputValues.get(dialogDateKey);
+      if (inputValue !== undefined && inputValue !== "") {
+        const stopPage = Number(inputValue);
+        if (!isNaN(stopPage) && stopPage >= 0) {
+          handlePagesUpdate(dialogDateKey, stopPage).catch(console.error);
+        }
+      }
+    }
+    setDialogDateKey(null);
+  };
+
+  const renderDayDialogContent = () => {
+    if (!dialogDateKey) return null;
+    const dateKey = dialogDateKey;
+    const session = sessionsMap.get(dateKey);
+    const isRead = session?.isRead || false;
+    const isMissed = session?.isMissed || false;
+    const dayLabel = dayLabelByDate.get(dateKey) ?? DEFAULT_DAY_LABEL;
+    const plannedPages =
+      adaptivePageDistribution.get(dateKey) ??
+      session?.plannedPages ??
+      pagesPerDay;
+
+    return (
+      <DayDetailModal
+        day={parseDateFromStorage(dateKey)}
+        session={session}
+        plannedPages={plannedPages}
+        plannedChapter={getDisplayTargetChapterForDate(
+          dateKey,
+          session,
+          chapterSuggestions,
+          chapterDistribution
+        )}
+        isRead={isRead}
+        isMissed={isMissed}
+        isNonReadingDay={
+          !behaviorAllowsLogging(dayLabel.behavior) && !isRead && !isMissed
+        }
+        dayLabel={dayLabel}
+        scheduleNote={scheduleNoteByDate.get(dateKey)}
+        canEdit={canEdit}
+        isActionPending={isDialogActionPending}
+        onReadToggle={() => runDialogAction(() => handleDayToggle(dateKey))}
+        onMissedToggle={() =>
+          runDialogAction(() => handleMissedToggle(dateKey))
+        }
+        chapterMode={chapterMode}
+        chapterOnlyMode={chapterOnlyMode}
+        useChapterDropdown={useChapterDropdown}
+        chapterMax={chapterDropdownMax ?? undefined}
+        chapterValue={String(defaultChapterForDate(dateKey))}
+        onChapterChange={(value) => handleChapterInputChange(dateKey, value)}
+        onChapterSelect={(value) => {
+          handleChapterInputChange(dateKey, value);
+          void handleChapterUpdate(dateKey, Number(value));
+        }}
+        onChapterBlur={() => void handleChapterInputBlur(dateKey)}
+        inputValue={
+          inputValues.get(dateKey) ??
+          getStopPageInputValue(dateKey, plannedPages)
+        }
+        maxStopPage={book.totalPages}
+        pagesReadToday={getPagesReadForDate(dateKey, plannedPages, session)}
+        onInputChange={(value) => handleInputChange(dateKey, value)}
+        onInputBlur={() => handleInputBlur(dateKey)}
+        reflectionNote={session?.reflectionNote}
+        onReflectionNoteSave={(note) => handleReflectionNoteSave(dateKey, note)}
+        autoFocusStopPage
+        onTimerOpen={() => {
+          setOpenTimerDateKey(dateKey);
+          setDialogDateKey(null);
+        }}
+        savedTimerDurationSec={session?.timerDurationSec}
+      />
+    );
+  };
+
   if (isPending && sessionsQuery === undefined) {
     return (
       <div className="rounded-lg border border-border bg-card p-4" aria-hidden="true">
@@ -1345,7 +1449,12 @@ export default function DaysView({
                     {/* Read Checkbox - only show if not missed and not a non-reading scheduled day */}
                     {!isMissed && !isNonReadingDay && (
                       <button
-                        onClick={() => handleDayToggle(dateKey)}
+                        onClick={() => {
+                          void handleDayToggle(dateKey);
+                          if (!isRead && isDesktopViewport()) {
+                            setDialogDateKey(dateKey);
+                          }
+                        }}
                         disabled={!canEdit}
                         className={`flex h-7 w-7 items-center justify-center rounded-md border-2 transition-all ${
                           isRead
@@ -1739,6 +1848,18 @@ export default function DaysView({
       </div>
 
       <BulkDayActionBar selection={bulkDays} />
+
+      {/* Day detail dialog, opened by checking a day off on desktop */}
+      <Dialog
+        open={dialogDateKey !== null}
+        onOpenChange={(open: boolean) => {
+          if (!open) closeDayDialog();
+        }}
+      >
+        <DialogContent className="overflow-y-auto">
+          {renderDayDialogContent()}
+        </DialogContent>
+      </Dialog>
 
       {staleSessions.length > 0 && (
         <div className="rounded-lg border border-border bg-card p-4">
