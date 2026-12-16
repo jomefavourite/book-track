@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { FormPageSkeleton } from "@/components/CommunityCardSkeleton";
 import TagManager from "@/components/TagManager";
 import DeleteAccountSection from "@/components/DeleteAccountSection";
+import SupportCard from "@/components/SupportCard";
 
 const DEFAULT_REMINDER_TIME = "20:00";
 const DEFAULT_TIMEZONE = "Africa/Lagos";
@@ -593,6 +594,8 @@ export default function SettingsPage() {
         <div className="mt-6">
           <TagManager />
         </div>
+
+        <SupportCard location="settings" className="mt-6 md:hidden" />
 
         <div className="mt-6">
           <DeleteAccountSection />
