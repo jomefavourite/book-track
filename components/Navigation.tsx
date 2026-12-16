@@ -96,7 +96,7 @@ function InstagramIcon({ className }: { className?: string }) {
 }
 
 /** Contact & feedback links, shared by the desktop dropdown and mobile menu. */
-function FeedbackItems() {
+function FeedbackItems({ showSupport = true }: { showSupport?: boolean }) {
   return (
     <>
       <DropdownMenuItem asChild>
@@ -134,18 +134,20 @@ function FeedbackItems() {
           </span>
         </a>
       </DropdownMenuItem>
-      <DropdownMenuItem asChild>
-        <a
-          href={SUPPORT_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => trackEvent("support_link_clicked", { location: "menu" })}
-          className="flex cursor-pointer items-center gap-2.5 py-2.5"
-        >
-          <Heart className="h-4 w-4 shrink-0 text-[#75452d] dark:text-[#d99a72]" />
-          <span className="flex-1 text-sm">Buy me a malt</span>
-        </a>
-      </DropdownMenuItem>
+      {showSupport && (
+        <DropdownMenuItem asChild>
+          <a
+            href={SUPPORT_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => trackEvent("support_link_clicked", { location: "menu" })}
+            className="flex cursor-pointer items-center gap-2.5 py-2.5"
+          >
+            <Heart className="h-4 w-4 shrink-0 text-[#75452d] dark:text-[#d99a72]" />
+            <span className="flex-1 text-sm">Buy me a malt</span>
+          </a>
+        </DropdownMenuItem>
+      )}
     </>
   );
 }
@@ -505,6 +507,31 @@ export default function Navigation({
                 )}
                 <DropdownMenuSeparator />
 
+                <DropdownMenuItem asChild>
+                  <a
+                    href={SUPPORT_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackEvent("support_link_clicked", {
+                        location: "mobile_menu",
+                      })
+                    }
+                    className="my-1 flex cursor-pointer items-center gap-2.5 rounded-lg bg-[#75452d]/[0.08] py-2.5 focus:bg-[#75452d]/15 dark:bg-[#d99a72]/10 dark:focus:bg-[#d99a72]/20"
+                  >
+                    <Heart className="h-4 w-4 shrink-0 text-[#75452d] dark:text-[#d99a72]" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">
+                        Buy me a malt
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        Support the creator of BookTrackr
+                      </span>
+                    </span>
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+
                 {showAppNav && (
                   <>
                     <DropdownMenuItem asChild>
@@ -523,7 +550,7 @@ export default function Navigation({
                 <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground">
                   Contact & Feedback
                 </DropdownMenuLabel>
-                <FeedbackItems />
+                <FeedbackItems showSupport={false} />
 
                 <DropdownMenuSeparator />
 
