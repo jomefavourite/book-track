@@ -403,16 +403,23 @@ export default function NewCommunityBookPageClient() {
                   </div>
 
                   {progressStyle === "chapters" && (
-                    <label className="flex items-center gap-2 sm:col-span-2">
-                      <input
-                        type="checkbox"
-                        checked={ignorePages}
-                        onChange={(event) => setIgnorePages(event.target.checked)}
-                      />
-                      <span className="text-sm text-foreground">
-                        Ignore pages completely
-                      </span>
-                    </label>
+                    <div className="space-y-1 sm:col-span-2">
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={ignorePages}
+                          onChange={(event) => setIgnorePages(event.target.checked)}
+                        />
+                        <span className="text-sm text-foreground">
+                          Ignore pages completely
+                        </span>
+                      </label>
+                      <p className="text-xs text-muted-foreground">
+                        Books that ignore pages don&apos;t count toward
+                        &ldquo;Pages read&rdquo; on members&apos; profiles. Keep
+                        pages to include them.
+                      </p>
+                    </div>
                   )}
 
                   {!chapterOnlyMode && (
