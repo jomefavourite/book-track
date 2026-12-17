@@ -12,6 +12,7 @@ import type * as account from "../account.js";
 import type * as authHelpers from "../authHelpers.js";
 import type * as bookNotes from "../bookNotes.js";
 import type * as bookProgress from "../bookProgress.js";
+import type * as bookStatsCache from "../bookStatsCache.js";
 import type * as bookWords from "../bookWords.js";
 import type * as books from "../books.js";
 import type * as communities from "../communities.js";
@@ -47,6 +48,7 @@ declare const fullApi: ApiFromModules<{
   authHelpers: typeof authHelpers;
   bookNotes: typeof bookNotes;
   bookProgress: typeof bookProgress;
+  bookStatsCache: typeof bookStatsCache;
   bookWords: typeof bookWords;
   books: typeof books;
   communities: typeof communities;

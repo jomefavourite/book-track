@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { scheduleReaderStatsRefresh } from "./readerStats";
+import { getBookStats } from "./bookStatsCache";
 import {
   canChangeMemberRole,
   canManageBooks,
@@ -31,7 +32,6 @@ import {
   getScheduleEntries,
 } from "./communitySchedule";
 import { ensureDefaultLabels } from "./communityDayLabels";
-import { getBookProgressPercent } from "./bookProgress";
 import { sanitizeTags } from "../lib/bookTags";
 import { registerUserTags } from "./userTags";
 import { requireIdentity } from "./authHelpers";
@@ -1476,9 +1476,13 @@ export const getCommunityBookReflections = query({
 
     const results = await Promise.all(
       personalBooks.map(async (personalBook) => {
+        // Read days only: reflections live on logged days, and planned days
+        // outside the read set can be replanned without re-running this.
         const sessions = await ctx.db
           .query("readingSessions")
-          .withIndex("by_book", (q) => q.eq("bookId", personalBook._id))
+          .withIndex("by_book_and_read", (q) =>
+            q.eq("bookId", personalBook._id).eq("isRead", true)
+          )
           .collect();
 
         const reflectionSessions = sessions.filter(
@@ -1582,16 +1586,8 @@ export const getCommunityMemberProgress = query({
               };
             }
 
-            const sessions = await ctx.db
-              .query("readingSessions")
-              .withIndex("by_book", (q) => q.eq("bookId", personalBook._id))
-              .collect();
-
-            const progress = getBookProgressPercent(personalBook, sessions);
-
-            const lastRead = sessions
-              .filter((s) => s.isRead && !s.isMissed)
-              .sort((a, b) => b.date.localeCompare(a.date))[0];
+            // Cached progress and last read day instead of every session.
+            const stats = await getBookStats(ctx, personalBook);
 
             return {
               clerkId: member.clerkId,
@@ -1599,8 +1595,10 @@ export const getCommunityMemberProgress = query({
               email: member.email,
               role: member.role,
               isTracking: true as const,
-              progress,
-              lastReadDate: lastRead?.date as string | undefined,
+              progress: stats.progress,
+              lastReadDate: (stats.lastReadDate ?? undefined) as
+                | string
+                | undefined,
             };
           })
         );

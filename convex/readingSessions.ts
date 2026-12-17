@@ -609,9 +609,13 @@ export const getReflectionsForBook = query({
       throw new Error("Not authenticated");
     }
 
+    // Logged days only: reflections live on read days, and planned days
+    // outside the read set can change without re-running this.
     const sessions = await ctx.db
       .query("readingSessions")
-      .withIndex("by_book", (q) => q.eq("bookId", args.bookId))
+      .withIndex("by_book_and_read", (q) =>
+        q.eq("bookId", args.bookId).eq("isRead", true)
+      )
       .order("asc")
       .collect();
 

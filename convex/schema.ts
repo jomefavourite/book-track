@@ -443,7 +443,8 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_user_and_date", ["userId", "date"])
     // Only a reader's logged days, for stats that ignore planned ones.
-    .index("by_user_and_read", ["userId", "isRead"]),
+    .index("by_user_and_read", ["userId", "isRead"])
+    .index("by_book_and_read", ["bookId", "isRead"]),
 
   /**
    * Per-reader summary for the leaderboard, kept up to date by
@@ -478,6 +479,8 @@ export default defineSchema({
     progress: v.number(),
     /** getEffectivePagesReadForStats */
     pagesRead: v.number(),
+    /** Latest day marked read; null when never read, absent on older rows */
+    lastReadDate: v.optional(v.union(v.string(), v.null())),
   })
     .index("by_book", ["bookId"])
     .index("by_user", ["userId"]),
