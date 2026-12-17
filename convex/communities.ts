@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { scheduleReaderStatsRefresh } from "./readerStats";
 import {
   canChangeMemberRole,
   canManageBooks,
@@ -629,6 +630,11 @@ async function syncTrackedBooks(
   await Promise.all(
     trackedBooks.map((book) => ctx.db.patch(book._id, bookPatch))
   );
+  // Page and chapter totals feed each member's progress and reader stats.
+  const memberIds = new Set(trackedBooks.map((book) => book.userId));
+  for (const userId of memberIds) {
+    await scheduleReaderStatsRefresh(ctx, userId);
+  }
 }
 
 export const createCommunityBook = mutation({

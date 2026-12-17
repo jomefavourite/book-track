@@ -176,6 +176,10 @@ export const createBook = mutation({
     console.log("Book data being inserted:", JSON.stringify(bookData, null, 2));
 
     const bookId = await ctx.db.insert("books", bookData);
+    // A first public book puts the reader on the leaderboard.
+    if (bookData.isPublic) {
+      await scheduleReaderStatsRefresh(ctx, userId);
+    }
 
     return bookId;
   },
@@ -363,6 +367,8 @@ export const updateBook = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    // Page totals, dates (which replan days) and sharing all feed reader and
+    // book stats; book edits are rare, so always refresh.
     await scheduleReaderStatsRefresh(ctx, userId);
 
     const updates: {
@@ -863,13 +869,41 @@ export const deleteBook = mutation({
   },
 });
 
+/**
+ * A book's progress and pages read, from the bookStats cache (kept fresh by
+ * convex/readerStats.ts) so lists don't read every book's sessions. Falls
+ * back to the sessions for a book that hasn't been cached yet.
+ */
+async function getCachedBookProgress(ctx: QueryCtx, book: Doc<"books">) {
+  const cached = await ctx.db
+    .query("bookStats")
+    .withIndex("by_book", (q) => q.eq("bookId", book._id))
+    .unique();
+  if (cached) {
+    return { progress: cached.progress, pagesRead: cached.pagesRead };
+  }
+  const sessions = await ctx.db
+    .query("readingSessions")
+    .withIndex("by_book", (q) => q.eq("bookId", book._id))
+    .collect();
+  return {
+    progress: getBookProgressPercent(book, sessions),
+    pagesRead: getEffectivePagesReadForStats(book, sessions),
+  };
+}
+
 export const getPublicBooks = query({
-  handler: async (ctx) => {
-    const allBooks = await ctx.db
+  /** `limit`: newest public books only (the landing page shows a few). */
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const newestFirst = ctx.db
       .query("books")
       .withIndex("by_public", (q) => q.eq("isPublic", true))
-      .order("desc")
-      .collect();
+      .order("desc");
+    const allBooks =
+      args.limit === undefined
+        ? await newestFirst.collect()
+        : await newestFirst.take(Math.max(1, Math.min(50, Math.floor(args.limit))));
 
     // Include all public books (archived or not) so archived+public books still appear on public page
     const books = allBooks;
@@ -881,12 +915,7 @@ export const getPublicBooks = query({
     // Calculate progress and filter creator info based on visibility flags
     const booksWithProgress = await Promise.all(
       books.map(async (book) => {
-        const sessions = await ctx.db
-          .query("readingSessions")
-          .withIndex("by_book", (q) => q.eq("bookId", book._id))
-          .collect();
-
-        const progress = getBookProgressPercent(book, sessions);
+        const { progress } = await getCachedBookProgress(ctx, book);
 
         // Filter creator info based on visibility flags
         const result: typeof book & {
@@ -930,13 +959,7 @@ export const getPublicBooksStats = query({
     let totalPagesRead = 0;
 
     for (const book of books) {
-      const sessions = await ctx.db
-        .query("readingSessions")
-        .withIndex("by_book", (q) => q.eq("bookId", book._id))
-        .collect();
-
-      const pagesRead = getEffectivePagesReadForStats(book, sessions);
-      const progress = getBookProgressPercent(book, sessions);
+      const { progress, pagesRead } = await getCachedBookProgress(ctx, book);
 
       totalPagesRead += pagesRead;
       const status = getBookStatus(progress, book.isArchived);
@@ -1194,13 +1217,10 @@ async function withPublicProgress(
   book: Doc<"books">,
   creatorSlug: string | undefined
 ) {
-  const sessions = await ctx.db
-    .query("readingSessions")
-    .withIndex("by_book", (q) => q.eq("bookId", book._id))
-    .collect();
+  const { progress } = await getCachedBookProgress(ctx, book);
   return {
     ...book,
-    progress: getBookProgressPercent(book, sessions),
+    progress,
     creatorSlug,
     creatorName: book.showCreatorName ? book.creatorName : undefined,
     creatorEmail: book.showCreatorEmail ? book.creatorEmail : undefined,

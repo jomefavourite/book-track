@@ -2,13 +2,19 @@ import { v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { getBookProgressPercent, isChapterOnlyBook } from "./bookProgress";
+import {
+  getBookProgressPercent,
+  getEffectivePagesReadForStats,
+  isChapterOnlyBook,
+} from "./bookProgress";
 import { summarizeReadDays } from "../lib/readingStreak";
 
 /**
  * Leaderboard stats per reader: longest streak, last read day (with the run
- * ending on it) and pages read. Stored so the leaderboard reads one small row
- * per reader instead of everyone's reading history on every visit.
+ * ending on it), pages read and public book count. Stored so the leaderboard
+ * reads one small row per reader instead of everyone's reading history on
+ * every visit. Each book's progress is cached in `bookStats` at the same time,
+ * for the public pages.
  *
  * Mutations that change reading call scheduleReaderStatsRefresh(); a daily
  * cron recomputes everyone as a safety net for anything that slips through.
@@ -46,11 +52,18 @@ async function computeReaderStats(ctx: MutationCtx, userId: string) {
 
   // Same total as "Pages read" on the profile (getProfileStats).
   let pagesRead = 0;
-  for (const book of books) {
-    if (isChapterOnlyBook(book)) continue;
-    const progress = getBookProgressPercent(book, sessionsByBook.get(book._id) ?? []);
-    pagesRead += ((book.totalPages ?? 0) * progress) / 100;
-  }
+  const bookStats = books.map((book) => {
+    const bookSessions = sessionsByBook.get(book._id) ?? [];
+    const progress = getBookProgressPercent(book, bookSessions);
+    if (!isChapterOnlyBook(book)) {
+      pagesRead += ((book.totalPages ?? 0) * progress) / 100;
+    }
+    return {
+      bookId: book._id,
+      progress,
+      pagesRead: getEffectivePagesReadForStats(book, bookSessions),
+    };
+  });
 
   // Days marked ahead of time don't count until they arrive (as on the
   // profile). The server only knows UTC, so for readers ahead of UTC a day
@@ -60,20 +73,72 @@ async function computeReaderStats(ctx: MutationCtx, userId: string) {
   const latestDate = new Date().toISOString().slice(0, 10);
 
   return {
-    ...summarizeReadDays(readDays, latestDate),
-    pagesRead: Math.round(pagesRead),
+    stats: {
+      ...summarizeReadDays(readDays, latestDate),
+      pagesRead: Math.round(pagesRead),
+      publicBookCount: books.filter((book) => book.isPublic).length,
+    },
+    bookStats,
   };
 }
 
 async function writeReaderStats(ctx: MutationCtx, userId: string) {
-  const stats = await computeReaderStats(ctx, userId);
+  const { stats, bookStats } = await computeReaderStats(ctx, userId);
+  await writeBookStats(ctx, userId, bookStats);
   const existing = await ctx.db
     .query("readerStats")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .unique();
-  const row = { ...stats, updatedAt: Date.now() };
-  if (existing) await ctx.db.patch(existing._id, row);
-  else await ctx.db.insert("readerStats", { userId, ...row });
+  if (existing) {
+    // Leave unchanged rows alone: every write re-runs every open leaderboard.
+    const unchanged =
+      existing.longestStreak === stats.longestStreak &&
+      existing.lastReadDate === stats.lastReadDate &&
+      existing.lastRunLength === stats.lastRunLength &&
+      existing.pagesRead === stats.pagesRead &&
+      existing.publicBookCount === stats.publicBookCount;
+    if (!unchanged) {
+      await ctx.db.patch(existing._id, { ...stats, updatedAt: Date.now() });
+    }
+  } else {
+    await ctx.db.insert("readerStats", { userId, ...stats, updatedAt: Date.now() });
+  }
+}
+
+/**
+ * Saves each book's progress to `bookStats`, touching only rows that changed
+ * (every write re-runs the public pages), and drops rows for deleted books.
+ */
+async function writeBookStats(
+  ctx: MutationCtx,
+  userId: string,
+  bookStats: { bookId: Id<"books">; progress: number; pagesRead: number }[]
+) {
+  const existingRows = await ctx.db
+    .query("bookStats")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  const existingByBook = new Map(existingRows.map((row) => [row.bookId, row]));
+
+  for (const book of bookStats) {
+    const existing = existingByBook.get(book.bookId);
+    existingByBook.delete(book.bookId);
+    if (!existing) {
+      await ctx.db.insert("bookStats", { userId, ...book });
+    } else if (
+      existing.progress !== book.progress ||
+      existing.pagesRead !== book.pagesRead
+    ) {
+      await ctx.db.patch(existing._id, {
+        progress: book.progress,
+        pagesRead: book.pagesRead,
+      });
+    }
+  }
+  // Whatever is left belongs to books that no longer exist.
+  for (const row of existingByBook.values()) {
+    await ctx.db.delete(row._id);
+  }
 }
 
 /** Call from any mutation that changes a reader's reading days or pages. */
@@ -101,6 +166,11 @@ export async function deleteReaderStats(ctx: MutationCtx, userId: string) {
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .unique();
   if (existing) await ctx.db.delete(existing._id);
+  const bookRows = await ctx.db
+    .query("bookStats")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  for (const row of bookRows) await ctx.db.delete(row._id);
 }
 
 const BATCH_SIZE = 10;
