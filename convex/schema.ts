@@ -457,8 +457,28 @@ export default defineSchema({
     lastRunLength: v.number(),
     /** Same total as "Pages read" on the profile */
     pagesRead: v.number(),
+    /** Public books (archived too); readers with none stay off the leaderboard */
+    publicBookCount: v.optional(v.number()),
     updatedAt: v.number(),
-  }).index("by_user", ["userId"]),
+  })
+    .index("by_user", ["userId"])
+    .index("by_public_book_count", ["publicBookCount"]),
+
+  /**
+   * Cached progress per book, kept up to date alongside readerStats. Lets the
+   * public pages show progress without reading every book's sessions. Kept
+   * out of `books` so updating it doesn't re-run the owner's book queries.
+   */
+  bookStats: defineTable({
+    bookId: v.id("books"),
+    userId: v.string(),
+    /** getBookProgressPercent */
+    progress: v.number(),
+    /** getEffectivePagesReadForStats */
+    pagesRead: v.number(),
+  })
+    .index("by_book", ["bookId"])
+    .index("by_user", ["userId"]),
 
   pushSubscriptions: defineTable({
     userId: v.id("users"),

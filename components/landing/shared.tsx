@@ -117,7 +117,7 @@ export function AvatarStack({
 /** Real public books from Convex — shared social proof section. */
 export function PublicBooksGrid({ limit = 6 }: { limit?: number }) {
   const { data: publicBooks, isPending } = useQuery({
-    ...convexQuery(api.books.getPublicBooks, {}),
+    ...convexQuery(api.books.getPublicBooks, { limit }),
   });
 
   if (isPending) {
@@ -146,7 +146,7 @@ export function PublicBooksGrid({ limit = 6 }: { limit?: number }) {
   return (
     <>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {publicBooks.slice(0, limit).map((book) => (
+        {publicBooks.map((book) => (
           <PublicBookCard
             key={book._id}
             book={book}

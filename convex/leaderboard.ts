@@ -16,7 +16,8 @@ const MAX_LIMIT = 200;
  * Ties go to the longer current streak, then longest streak, then pages.
  * Readers with no points yet are listed last, unranked.
  *
- * Stats come from the readerStats table (convex/readerStats.ts). Streaks and
+ * Stats and public book counts come from the readerStats table
+ * (convex/readerStats.ts). Streaks and
  * pages count every book, so they match the reader's profile. `today` is the
  * viewer's local date, the same "today" the profile uses.
  *
@@ -32,40 +33,34 @@ export const getStreakLeaderboard = query({
     const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(args.limit)));
     const viewerId = await getClerkId(ctx);
 
-    const publicBooks = await ctx.db
-      .query("books")
-      .withIndex("by_public", (q) => q.eq("isPublic", true))
+    // Readers with at least one public book (archived or not): archiving only
+    // sets a book aside from the reader's active log, and their public
+    // profile still lists it. The count is kept on readerStats so this never
+    // reads the books table.
+    const readerRows = await ctx.db
+      .query("readerStats")
+      .withIndex("by_public_book_count", (q) => q.gt("publicBookCount", 0))
       .collect();
-    // Archived books still count: archiving only sets a book aside from the
-    // reader's active log, and their public profile still lists it.
-    const publicBookCounts = new Map<string, number>();
-    for (const book of publicBooks) {
-      publicBookCounts.set(book.userId, (publicBookCounts.get(book.userId) ?? 0) + 1);
-    }
 
     const readers = await Promise.all(
-      Array.from(publicBookCounts, async ([userId, publicBookCount]) => {
-        const [user, stats] = await Promise.all([
-          ctx.db
-            .query("users")
-            .withIndex("by_clerk_id", (q) => q.eq("clerkId", userId))
-            .unique(),
-          ctx.db
-            .query("readerStats")
-            .withIndex("by_user", (q) => q.eq("userId", userId))
-            .unique(),
-        ]);
+      readerRows.map(async (stats) => {
+        const userId = stats.userId;
+        const publicBookCount = stats.publicBookCount ?? 0;
+        const user = await ctx.db
+          .query("users")
+          .withIndex("by_clerk_id", (q) => q.eq("clerkId", userId))
+          .unique();
         if (!user) return null;
 
         const current = currentStreakFor(
           {
-            lastReadDate: stats?.lastReadDate ?? null,
-            lastRunLength: stats?.lastRunLength ?? 0,
+            lastReadDate: stats.lastReadDate,
+            lastRunLength: stats.lastRunLength,
           },
           today
         );
-        const longestStreak = Math.max(stats?.longestStreak ?? 0, current.days);
-        const pagesRead = stats?.pagesRead ?? 0;
+        const longestStreak = Math.max(stats.longestStreak, current.days);
+        const pagesRead = stats.pagesRead;
         const points = leaderboardPoints({
           currentStreak: current.days,
           longestStreak,
@@ -80,7 +75,7 @@ export const getStreakLeaderboard = query({
           readToday: current.readToday,
           longestStreak,
           pagesRead,
-          lastReadDate: stats?.lastReadDate ?? null,
+          lastReadDate: stats.lastReadDate,
           points,
           publicBooks: publicBookCount,
           isViewer: viewerId !== null && userId === viewerId,

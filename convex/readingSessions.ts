@@ -12,6 +12,25 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { scheduleReaderStatsRefresh } from "./readerStats";
 
+/**
+ * The parts of a session that feed leaderboard stats (streak days and pages
+ * read). Unread and missed days count for nothing, so changes to them, like
+ * replanned page targets, don't need a stats refresh.
+ */
+export function readerStatsKey(
+  session: Pick<
+    Doc<"readingSessions">,
+    "isRead" | "isMissed" | "actualPages" | "plannedPages" | "chapterNumber"
+  >
+) {
+  if (!session.isRead || session.isMissed) return "none";
+  return JSON.stringify([
+    session.actualPages ?? null,
+    session.plannedPages ?? null,
+    session.chapterNumber ?? null,
+  ]);
+}
+
 async function assertLoggableDay(
   ctx: MutationCtx,
   book: Doc<"books">,
@@ -71,7 +90,6 @@ export const createSession = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
-    await scheduleReaderStatsRefresh(ctx, userId);
 
     // Ensure isRead and isMissed are mutually exclusive
     const isRead = args.isMissed ? false : args.isRead;
@@ -96,6 +114,9 @@ export const createSession = mutation({
       createdAt: Date.now(),
       resetGeneration: book.resetGeneration ?? 0,
     });
+    if (isRead && !isMissed) {
+      await scheduleReaderStatsRefresh(ctx, userId);
+    }
 
     return sessionId;
   },
@@ -166,7 +187,6 @@ export const updateSession = mutation({
     if (session.userId !== userId) {
       throw new Error("Unauthorized");
     }
-    await scheduleReaderStatsRefresh(ctx, userId);
 
     const book = await ctx.db.get(session.bookId);
 
@@ -248,6 +268,11 @@ export const updateSession = mutation({
     }
 
     await ctx.db.patch(args.sessionId, updateData);
+    if (
+      readerStatsKey(session) !== readerStatsKey({ ...session, ...updateData })
+    ) {
+      await scheduleReaderStatsRefresh(ctx, userId);
+    }
   },
 });
 
@@ -258,6 +283,43 @@ const toPageCount = (value: number | undefined) =>
   value === undefined || !Number.isFinite(value)
     ? undefined
     : Math.max(0, Math.floor(value));
+
+/** Whether a date key falls inside the book's reading window. */
+function bookDateChecker(book: Doc<"books">) {
+  // Fixed-days books run `daysToRead` days from the start, which can reach
+  // past the stored end date.
+  let lastDate = book.endDate;
+  if (book.daysToRead && book.daysToRead > 0) {
+    const fixedEnd = parseDateFromStorage(book.startDate);
+    fixedEnd.setDate(fixedEnd.getDate() + book.daysToRead - 1);
+    const fixedEndKey = formatDateForStorage(fixedEnd);
+    if (fixedEndKey > lastDate) lastDate = fixedEndKey;
+  }
+  return (date: string) =>
+    DATE_KEY_PATTERN.test(date) &&
+    date >= book.startDate &&
+    date <= lastDate;
+}
+
+/** The session the views show for a date in the book's current cycle. */
+async function getCurrentSessionForDate(
+  ctx: MutationCtx,
+  book: Doc<"books">,
+  date: string
+) {
+  const generation = book.resetGeneration ?? 0;
+  const sessions = await ctx.db
+    .query("readingSessions")
+    .withIndex("by_book_and_date", (q) =>
+      q.eq("bookId", book._id).eq("date", date)
+    )
+    .collect();
+  // If a date somehow has duplicate rows, act on the newest one — that's
+  // the one the Days and Calendar views show (later rows win there).
+  return sessions
+    .filter((session) => (session.resetGeneration ?? 0) === generation)
+    .at(-1);
+}
 
 /**
  * Logs many days at once in one transaction — marking them read or missed,
@@ -301,7 +363,6 @@ export const setDaysStatus = mutation({
     if (book.userId !== userId) {
       throw new Error("Unauthorized");
     }
-    await scheduleReaderStatsRefresh(ctx, userId);
     if (args.days.length > MAX_BULK_DAYS) {
       throw new Error(`You can update at most ${MAX_BULK_DAYS} days at once.`);
     }
@@ -310,33 +371,9 @@ export const setDaysStatus = mutation({
     }
 
     const generation = book.resetGeneration ?? 0;
-    // Fixed-days books run `daysToRead` days from the start, which can reach
-    // past the stored end date.
-    let lastDate = book.endDate;
-    if (book.daysToRead && book.daysToRead > 0) {
-      const fixedEnd = parseDateFromStorage(book.startDate);
-      fixedEnd.setDate(fixedEnd.getDate() + book.daysToRead - 1);
-      const fixedEndKey = formatDateForStorage(fixedEnd);
-      if (fixedEndKey > lastDate) lastDate = fixedEndKey;
-    }
-    const isInBook = (date: string) =>
-      DATE_KEY_PATTERN.test(date) &&
-      date >= book.startDate &&
-      date <= lastDate;
-
-    const getCurrentSession = async (date: string) => {
-      const sessions = await ctx.db
-        .query("readingSessions")
-        .withIndex("by_book_and_date", (q) =>
-          q.eq("bookId", args.bookId).eq("date", date)
-        )
-        .collect();
-      // If a date somehow has duplicate rows, act on the newest one — that's
-      // the one the Days and Calendar views show (later rows win there).
-      return sessions
-        .filter((session) => (session.resetGeneration ?? 0) === generation)
-        .at(-1);
-    };
+    const isInBook = bookDateChecker(book);
+    const getCurrentSession = (date: string) =>
+      getCurrentSessionForDate(ctx, book, date);
 
     const changedDates = new Set<string>();
     let skipped = 0;
@@ -440,7 +477,76 @@ export const setDaysStatus = mutation({
       }
     }
 
+    // Missed days don't count toward stats, so only read changes refresh them.
+    if (
+      changedDates.size > 0 &&
+      (args.action === "read" || args.clearFrom === "read")
+    ) {
+      await scheduleReaderStatsRefresh(ctx, userId);
+    }
+
     return { updated: [...changedDates], skipped };
+  },
+});
+
+/**
+ * Saves new page targets for days still left to read, in one transaction.
+ * The Days and Calendar views call this after a day is logged or cleared,
+ * instead of one updateSession per remaining day. Read and missed days are
+ * left alone, and unread days don't count toward stats, so this never
+ * refreshes reader stats.
+ */
+export const replanDays = mutation({
+  args: {
+    bookId: v.id("books"),
+    days: v.array(
+      v.object({
+        date: v.string(),
+        plannedPages: v.number(),
+      })
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const userId = await requireClerkId(ctx);
+
+    const book = await ctx.db.get(args.bookId);
+    if (!book) {
+      throw new Error("Book not found");
+    }
+    if (book.userId !== userId) {
+      throw new Error("Unauthorized");
+    }
+    if (args.days.length > MAX_BULK_DAYS) {
+      throw new Error(`You can update at most ${MAX_BULK_DAYS} days at once.`);
+    }
+
+    const isInBook = bookDateChecker(book);
+    const seen = new Set<string>();
+    for (const day of args.days) {
+      if (!isInBook(day.date) || seen.has(day.date)) continue;
+      seen.add(day.date);
+      const plannedPages = toPageCount(day.plannedPages) ?? 0;
+      const session = await getCurrentSessionForDate(ctx, book, day.date);
+      if (session) {
+        if (session.isRead || session.isMissed) continue;
+        if (session.plannedPages !== plannedPages) {
+          await ctx.db.patch(session._id, { plannedPages });
+        }
+      } else {
+        await ctx.db.insert("readingSessions", {
+          bookId: args.bookId,
+          userId,
+          date: day.date,
+          plannedPages,
+          isRead: false,
+          isMissed: false,
+          createdAt: Date.now(),
+          resetGeneration: book.resetGeneration ?? 0,
+        });
+      }
+    }
+    return null;
   },
 });
 

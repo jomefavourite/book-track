@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
   format,
   startOfMonth,
@@ -75,6 +75,7 @@ import {
   useBulkDaySelection,
 } from "./BulkDaySelection";
 import { trackEvent } from "@/lib/analytics";
+import { useReplanDays } from "@/lib/useReplanDays";
 
 interface CalendarViewProps {
   bookId: Id<"books">;
@@ -105,6 +106,7 @@ export default function CalendarView({
 }: CalendarViewProps) {
   const { user } = useUser();
   const queryClient = useQueryClient();
+  const replanDays = useReplanDays(bookId);
   const chapterMode = (book.progressStyle ?? "pages") === "chapters";
   const chapterOnlyMode = isChapterOnlyBook(book);
   const chapterDropdownMax =
@@ -824,7 +826,7 @@ export default function CalendarView({
       // If already read, toggle to unrecorded (remove session)
       if (existingSession.isRead) {
         // Update session - optimistic update will handle UI immediately
-        updateSession({
+        const unmarked = updateSession({
           sessionId: existingSession._id,
           isRead: false,
           isMissed: false,
@@ -859,33 +861,17 @@ export default function CalendarView({
             const pagesPerDay = Math.floor(remainingPages / unreadDays.length);
             const remainder = remainingPages % unreadDays.length;
 
-            const updatePromises: Array<Promise<unknown>> = [];
+            const plannedPagesByDate = new Map<string, number>();
             unreadDays.forEach((day, index) => {
               const dKey = formatDateForStorage(day);
               const sess = sessionsMap.get(dKey);
-              const newPlannedPages = pagesPerDay + (index < remainder ? 1 : 0);
-
-              if (sess && dKey !== dateKey) {
-                updatePromises.push(
-                  updateSession({
-                    sessionId: sess._id,
-                    isRead: false,
-                    isMissed: false,
-                    plannedPages: newPlannedPages,
-                  })
-                );
-              } else if (dKey === dateKey && sess) {
-                updatePromises.push(
-                  updateSession({
-                    sessionId: sess._id,
-                    isRead: false,
-                    isMissed: false,
-                    plannedPages: newPlannedPages,
-                  })
-                );
+              if (sess) {
+                plannedPagesByDate.set(dKey, pagesPerDay + (index < remainder ? 1 : 0));
               }
             });
-            await Promise.all(updatePromises);
+            // Wait for the unmark so the server replans this day too.
+            await unmarked;
+            await replanDays(plannedPagesByDate);
           }
         }
       } else {
@@ -988,16 +974,17 @@ export default function CalendarView({
     if (existingSession) {
       // If already missed, toggle to unrecorded
       if (existingSession.isMissed) {
-        updateSession({
+        const unmarked = updateSession({
           sessionId: existingSession._id,
           isRead: false,
           isMissed: false,
           actualPages: existingSession.actualPages,
         }).catch(console.error);
         // Redistribute pages after unmarking as missed (non-blocking)
-        setTimeout(() => {
-          redistributePagesAfterUnread(dateKey).catch(console.error);
-        }, 0);
+        // Wait for the unmark so the server replans this day too.
+        void unmarked.then(() =>
+          redistributePagesAfterUnread(dateKey).catch(console.error)
+        );
       } else {
         // Not missed - mark as missed
         await updateSession({
@@ -1035,26 +1022,7 @@ export default function CalendarView({
       dateKey
     );
 
-    await Promise.all(
-      [...redistributedPages.entries()].map(([targetDateKey, plannedPages]) => {
-        const session = sessionsMap.get(targetDateKey);
-        if (session) {
-          return updateSession({
-            sessionId: session._id,
-            isRead: false,
-            isMissed: false,
-            plannedPages,
-          });
-        }
-        return createSession({
-          bookId,
-          date: targetDateKey,
-          plannedPages,
-          isRead: false,
-          isMissed: false,
-        });
-      })
-    );
+    await replanDays(redistributedPages);
   };
 
   const redistributePagesAfterUnread = async (dateKey: string) => {
@@ -1080,33 +1048,15 @@ export default function CalendarView({
       const pagesPerDay = Math.floor(remainingPages / unreadDays.length);
       const remainder = remainingPages % unreadDays.length;
 
-      const updatePromises: Array<Promise<unknown>> = [];
+      const plannedPagesByDate = new Map<string, number>();
       unreadDays.forEach((day, index) => {
         const dKey = formatDateForStorage(day);
         const sess = sessionsMap.get(dKey);
-        const newPlannedPages = pagesPerDay + (index < remainder ? 1 : 0);
-
-        if (sess && dKey !== dateKey) {
-          updatePromises.push(
-            updateSession({
-              sessionId: sess._id,
-              isRead: false,
-              isMissed: false,
-              plannedPages: newPlannedPages,
-            })
-          );
-        } else if (dKey === dateKey && sess) {
-          updatePromises.push(
-            updateSession({
-              sessionId: sess._id,
-              isRead: false,
-              isMissed: false,
-              plannedPages: newPlannedPages,
-            })
-          );
+        if (sess) {
+          plannedPagesByDate.set(dKey, pagesPerDay + (index < remainder ? 1 : 0));
         }
       });
-      await Promise.all(updatePromises);
+      await replanDays(plannedPagesByDate);
     }
   };
 
@@ -1167,40 +1117,12 @@ export default function CalendarView({
     const remainder = remainingPages % unreadDays.length;
 
     // Update planned pages for unread days
-    const updatePromises: Array<Promise<unknown>> = [];
-
+    const plannedPagesByDate = new Map<string, number>();
     unreadDays.forEach((day, index) => {
       const dateKey = formatDateForStorage(day);
-      const session = sessionsMap.get(dateKey);
-      const newPlannedPages = pagesPerDay + (index < remainder ? 1 : 0);
-
-      if (session) {
-        // Update existing session's planned pages (only if not missed)
-        if (!session.isMissed) {
-          updatePromises.push(
-            updateSession({
-              sessionId: session._id,
-              isRead: false,
-              isMissed: false,
-              plannedPages: newPlannedPages,
-            })
-          );
-        }
-      } else {
-        // Create new session with new planned pages
-        updatePromises.push(
-          createSession({
-            bookId,
-            date: dateKey,
-            plannedPages: newPlannedPages,
-            isRead: false,
-            isMissed: false,
-          })
-        );
-      }
+      plannedPagesByDate.set(dateKey, pagesPerDay + (index < remainder ? 1 : 0));
     });
-
-    await Promise.all(updatePromises);
+    await replanDays(plannedPagesByDate);
   };
 
   const handleInputChange = (dateKey: string, value: string) => {
@@ -1279,6 +1201,10 @@ export default function CalendarView({
     await Promise.all(updatePromises);
   };
 
+  // Stop-page saves still running, as "dateKey:stopPage". Blur and closing the
+  // day dialog fire together, before either save shows up in `sessions`.
+  const stopPageSavesInFlight = useRef(new Set<string>());
+
   const handlePagesUpdate = async (date: Date, stopPageInput: number) => {
     if (chapterOnlyMode) return;
     if (!canEdit || !user?.id) return;
@@ -1299,17 +1225,33 @@ export default function CalendarView({
       const chapterNumber = chapterMode
         ? defaultChapterForDate(dateKey)
         : undefined;
-      await updateSession({
-        sessionId: existingSession._id,
-        isRead: existingSession.isRead,
-        actualPages: pageUpdate.actualPages,
-        stopPage: pageUpdate.stopPage,
-        ...(chapterMode ? { chapterNumber } : {}),
-      });
-      await updateFollowingExplicitStopPages(dateKey, pageUpdate.stopPage);
+      // Blur and closing the day dialog both save; skip when nothing changed
+      // so we don't replan every remaining day for nothing.
+      if (
+        existingSession.stopPage === pageUpdate.stopPage &&
+        existingSession.actualPages === pageUpdate.actualPages &&
+        (!chapterMode || existingSession.chapterNumber === chapterNumber)
+      ) {
+        return;
+      }
+      const saveKey = `${dateKey}:${pageUpdate.stopPage}`;
+      if (stopPageSavesInFlight.current.has(saveKey)) return;
+      stopPageSavesInFlight.current.add(saveKey);
+      try {
+        await updateSession({
+          sessionId: existingSession._id,
+          isRead: existingSession.isRead,
+          actualPages: pageUpdate.actualPages,
+          stopPage: pageUpdate.stopPage,
+          ...(chapterMode ? { chapterNumber } : {}),
+        });
+        await updateFollowingExplicitStopPages(dateKey, pageUpdate.stopPage);
 
-      // Redistribute pages across unread days
-      await redistributePages(dateKey, pageUpdate.actualPages);
+        // Redistribute pages across unread days
+        await redistributePages(dateKey, pageUpdate.actualPages);
+      } finally {
+        stopPageSavesInFlight.current.delete(saveKey);
+      }
     }
   };
 
