@@ -177,18 +177,23 @@ export async function getProfileMetadataBySlugOrId(slugOrId: string) {
   }
 }
 
-export async function getPublicBookMetadata(bookId: string) {
-  const client = getConvexClient();
-  if (!client || !bookId) {
-    return null;
-  }
-
-  try {
+const loadPublicBookMetadata = unstable_cache(
+  async (bookId: string) => {
+    const client = getConvexClient();
+    if (!client) return null;
     const book = await client.query(api.books.getPublicBook, {
       bookId: bookId as Id<"books">,
     });
-
     return book ?? null;
+  },
+  ["public-book-metadata"],
+  { revalidate: METADATA_REVALIDATE_SECONDS }
+);
+
+export async function getPublicBookMetadata(bookId: string) {
+  if (!bookId) return null;
+  try {
+    return await loadPublicBookMetadata(bookId);
   } catch {
     return null;
   }
