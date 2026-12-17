@@ -720,9 +720,13 @@ export const getReadingActivity = query({
     const isOwner = viewerId != null && viewerId === args.profileUserId;
 
     const [sessions, books] = await Promise.all([
+      // Read days only: planned days never show on the heatmap, and leaving
+      // them out of the read set means replanning them doesn't re-run this.
       ctx.db
         .query("readingSessions")
-        .withIndex("by_user", (q) => q.eq("userId", args.profileUserId))
+        .withIndex("by_user_and_read", (q) =>
+          q.eq("userId", args.profileUserId).eq("isRead", true)
+        )
         .collect(),
       ctx.db
         .query("books")
