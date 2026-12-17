@@ -1,6 +1,16 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
+/** Book counts by status and pages read, over public books only. */
+export const publicLibraryCounts = v.object({
+  totalBooks: v.number(),
+  completed: v.number(),
+  inProgress: v.number(),
+  notStarted: v.number(),
+  stopped: v.number(),
+  pagesRead: v.number(),
+});
+
 export default defineSchema({
   users: defineTable({
     clerkId: v.string(),
@@ -462,10 +472,23 @@ export default defineSchema({
     pagesRead: v.number(),
     /** Public books (archived too); readers with none stay off the leaderboard */
     publicBookCount: v.optional(v.number()),
+    /** This reader's share of `publicLibraryStats`; absent on older rows */
+    publicLibrary: v.optional(publicLibraryCounts),
     updatedAt: v.number(),
   })
     .index("by_user", ["userId"])
     .index("by_public_book_count", ["publicBookCount"]),
+
+  /**
+   * One row: totals across every public book, for the /public page. Built by
+   * readerStats.rebuildPublicLibraryStats from each reader's `publicLibrary`,
+   * then kept current by applying each reader's change, so the page reads one
+   * row instead of every public book.
+   */
+  publicLibraryStats: defineTable({
+    ...publicLibraryCounts.fields,
+    updatedAt: v.number(),
+  }),
 
   /**
    * Cached progress per book, kept up to date alongside readerStats. Lets the

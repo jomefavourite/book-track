@@ -9,6 +9,14 @@ import {
 } from "./bookProgress";
 import { summarizeReadDays } from "../lib/readingStreak";
 import { lastReadDateFromSessions } from "./bookStatsCache";
+import {
+  EMPTY_PUBLIC_LIBRARY,
+  applyPublicLibraryChange,
+  countPublicLibrary,
+  samePublicLibrary,
+  sumPublicLibrary,
+  type PublicLibraryCounts,
+} from "./publicLibrary";
 
 /**
  * Leaderboard stats per reader: longest streak, last read day (with the run
@@ -77,11 +85,21 @@ async function computeReaderStats(ctx: MutationCtx, userId: string) {
   // day is still "yesterday".
   const latestDate = new Date().toISOString().slice(0, 10);
 
+  const publicLibrary = countPublicLibrary(
+    books.map((book, index) => ({
+      isPublic: book.isPublic,
+      isArchived: book.isArchived,
+      progress: bookStats[index].progress,
+      pagesRead: bookStats[index].pagesRead,
+    }))
+  );
+
   return {
     stats: {
       ...summarizeReadDays(readDays, latestDate),
       pagesRead: Math.round(pagesRead),
-      publicBookCount: books.filter((book) => book.isPublic).length,
+      publicBookCount: publicLibrary.totalBooks,
+      publicLibrary,
     },
     bookStats,
   };
@@ -101,14 +119,68 @@ async function writeReaderStats(ctx: MutationCtx, userId: string) {
       existing.lastReadDate === stats.lastReadDate &&
       existing.lastRunLength === stats.lastRunLength &&
       existing.pagesRead === stats.pagesRead &&
-      existing.publicBookCount === stats.publicBookCount;
+      existing.publicBookCount === stats.publicBookCount &&
+      samePublicLibrary(existing.publicLibrary, stats.publicLibrary);
     if (!unchanged) {
       await ctx.db.patch(existing._id, { ...stats, updatedAt: Date.now() });
+      await updatePublicLibraryStats(
+        ctx,
+        existing.publicLibrary ?? EMPTY_PUBLIC_LIBRARY,
+        stats.publicLibrary
+      );
     }
   } else {
     await ctx.db.insert("readerStats", { userId, ...stats, updatedAt: Date.now() });
+    await updatePublicLibraryStats(ctx, EMPTY_PUBLIC_LIBRARY, stats.publicLibrary);
   }
 }
+
+/**
+ * Moves the /public totals by one reader's change. Does nothing until
+ * rebuildPublicLibraryStats has created the row (getPublicBooksStats counts
+ * the books directly until then), and skips the write when nothing moved.
+ */
+async function updatePublicLibraryStats(
+  ctx: MutationCtx,
+  previous: PublicLibraryCounts,
+  next: PublicLibraryCounts
+) {
+  if (samePublicLibrary(previous, next)) return;
+  const row = await ctx.db.query("publicLibraryStats").first();
+  if (!row) return;
+  await ctx.db.patch(row._id, {
+    ...applyPublicLibraryChange(row, previous, next),
+    updatedAt: Date.now(),
+  });
+}
+
+/**
+ * Rebuilds the /public totals from every reader's stored share. Runs after
+ * each full refresh, so any drift lasts a day at most. Reads only readers
+ * with public books (a few small rows).
+ */
+async function writePublicLibraryStats(ctx: MutationCtx) {
+  const readers = await ctx.db
+    .query("readerStats")
+    .withIndex("by_public_book_count", (q) => q.gt("publicBookCount", 0))
+    .collect();
+  const totals = sumPublicLibrary(readers.map((reader) => reader.publicLibrary));
+  const row = await ctx.db.query("publicLibraryStats").first();
+  if (!row) {
+    await ctx.db.insert("publicLibraryStats", { ...totals, updatedAt: Date.now() });
+  } else if (!samePublicLibrary(row, totals)) {
+    await ctx.db.patch(row._id, { ...totals, updatedAt: Date.now() });
+  }
+}
+
+export const rebuildPublicLibraryStats = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    await writePublicLibraryStats(ctx);
+    return null;
+  },
+});
 
 /**
  * Saves each book's progress to `bookStats`, touching only rows that changed
@@ -177,7 +249,16 @@ export async function deleteReaderStats(ctx: MutationCtx, userId: string) {
     .query("readerStats")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .unique();
-  if (existing) await ctx.db.delete(existing._id);
+  if (existing) {
+    await ctx.db.delete(existing._id);
+    if (existing.publicLibrary) {
+      await updatePublicLibraryStats(
+        ctx,
+        existing.publicLibrary,
+        EMPTY_PUBLIC_LIBRARY
+      );
+    }
+  }
   const bookRows = await ctx.db
     .query("bookStats")
     .withIndex("by_user", (q) => q.eq("userId", userId))
@@ -188,8 +269,9 @@ export async function deleteReaderStats(ctx: MutationCtx, userId: string) {
 const BATCH_SIZE = 10;
 
 /**
- * Recomputes every user's stats, a batch at a time. Run daily by the cron,
- * and once after deploying to fill in existing readers:
+ * Recomputes every user's stats, a batch at a time, then rebuilds the /public
+ * totals. Run daily by the cron, and once after deploying to fill in
+ * existing readers:
  *   npx convex run readerStats:refreshAllReaderStats
  */
 export const refreshAllReaderStats = internalMutation({
@@ -206,6 +288,8 @@ export const refreshAllReaderStats = internalMutation({
       await ctx.scheduler.runAfter(0, internal.readerStats.refreshAllReaderStats, {
         cursor: page.continueCursor,
       });
+    } else {
+      await writePublicLibraryStats(ctx);
     }
     return null;
   },

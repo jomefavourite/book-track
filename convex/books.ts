@@ -25,6 +25,7 @@ import {
 import { getClerkId, requireClerkId } from "./authHelpers";
 import { scheduleReaderStatsRefresh } from "./readerStats";
 import { getBookStats, getBookStatsForOwner } from "./bookStatsCache";
+import { toPublicBooksStats } from "./publicLibrary";
 
 /**
  * Look up the profile slug (username) for each book owner, so links can use
@@ -779,7 +780,10 @@ export const archiveBook = mutation({
       throw new Error("Unauthorized");
     }
 
+    if (book.isArchived === true) return;
     await ctx.db.patch(args.bookId, { isArchived: true });
+    // Archiving moves a public book from "not started" or "reading" to "stopped".
+    if (book.isPublic) await scheduleReaderStatsRefresh(ctx, userId);
   },
 });
 
@@ -800,7 +804,9 @@ export const unarchiveBook = mutation({
       throw new Error("Unauthorized");
     }
 
+    if (book.isArchived !== true) return;
     await ctx.db.patch(args.bookId, { isArchived: false });
+    if (book.isPublic) await scheduleReaderStatsRefresh(ctx, userId);
   },
 });
 
@@ -915,6 +921,13 @@ export const getPublicBooks = query({
 
 export const getPublicBooksStats = query({
   handler: async (ctx) => {
+    // One cached row, kept current by convex/readerStats.ts. Counting every
+    // public book here re-ran for every /public visitor whenever anyone with a
+    // public book logged a day.
+    const cached = await ctx.db.query("publicLibraryStats").first();
+    if (cached) return toPublicBooksStats(cached);
+
+    // Before the first rebuild (just after deploy): count directly.
     const allBooks = await ctx.db
       .query("books")
       .withIndex("by_public", (q) => q.eq("isPublic", true))
@@ -966,13 +979,8 @@ export const getPublicBook = query({
       return null;
     }
 
-    // Calculate progress
-    const sessions = await ctx.db
-      .query("readingSessions")
-      .withIndex("by_book", (q) => q.eq("bookId", args.bookId))
-      .collect();
-
-    const progress = getBookProgressPercent(book, sessions);
+    // Cached progress: one row instead of every session of the book.
+    const { progress } = await getBookStats(ctx, book);
 
     // Filter creator info based on visibility flags
     const result = {
