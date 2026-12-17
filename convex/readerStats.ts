@@ -8,6 +8,7 @@ import {
   isChapterOnlyBook,
 } from "./bookProgress";
 import { summarizeReadDays } from "../lib/readingStreak";
+import { lastReadDateFromSessions } from "./bookStatsCache";
 
 /**
  * Leaderboard stats per reader: longest streak, last read day (with the run
@@ -65,6 +66,7 @@ async function computeReaderStats(ctx: MutationCtx, userId: string) {
       bookId: book._id,
       progress,
       pagesRead: getEffectivePagesReadForStats(book, bookSessions),
+      lastReadDate: lastReadDateFromSessions(bookSessions),
     };
   });
 
@@ -115,7 +117,12 @@ async function writeReaderStats(ctx: MutationCtx, userId: string) {
 async function writeBookStats(
   ctx: MutationCtx,
   userId: string,
-  bookStats: { bookId: Id<"books">; progress: number; pagesRead: number }[]
+  bookStats: {
+    bookId: Id<"books">;
+    progress: number;
+    pagesRead: number;
+    lastReadDate: string | null;
+  }[]
 ) {
   const existingRows = await ctx.db
     .query("bookStats")
@@ -130,11 +137,13 @@ async function writeBookStats(
       await ctx.db.insert("bookStats", { userId, ...book });
     } else if (
       existing.progress !== book.progress ||
-      existing.pagesRead !== book.pagesRead
+      existing.pagesRead !== book.pagesRead ||
+      existing.lastReadDate !== book.lastReadDate
     ) {
       await ctx.db.patch(existing._id, {
         progress: book.progress,
         pagesRead: book.pagesRead,
+        lastReadDate: book.lastReadDate,
       });
     }
   }

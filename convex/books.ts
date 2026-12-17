@@ -12,7 +12,6 @@ import {
 } from "./dateUtils";
 import {
   getBookProgressPercent,
-  getEffectivePagesReadForStats,
   isChapterOnlyBook,
 } from "./bookProgress";
 import { normalizeTagKey, sanitizeTags } from "../lib/bookTags";
@@ -25,6 +24,7 @@ import {
 } from "./resetUndo";
 import { getClerkId, requireClerkId } from "./authHelpers";
 import { scheduleReaderStatsRefresh } from "./readerStats";
+import { getBookStats, getBookStatsForOwner } from "./bookStatsCache";
 
 /**
  * Look up the profile slug (username) for each book owner, so links can use
@@ -253,14 +253,11 @@ export const getBooks = query({
     const books = allBooks.filter((book) => !(book.isArchived ?? false));
 
     // Calculate progress for each book
+    // Progress from the bookStats cache instead of every session.
+    const statsByBook = await getBookStatsForOwner(ctx, userId, books);
     const booksWithProgress = await Promise.all(
       books.map(async (book) => {
-        const sessions = await ctx.db
-          .query("readingSessions")
-          .withIndex("by_book", (q) => q.eq("bookId", book._id))
-          .collect();
-
-        const progress = getBookProgressPercent(book, sessions);
+        const progress = statsByBook.get(book._id)!.progress;
 
         // Surface the linked community book's status so the UI can, e.g.,
         // block deleting a personal copy while the community book is active.
@@ -747,15 +744,12 @@ export const getArchivedBooks = query({
 
     const books = allBooks.filter((book) => book.isArchived ?? false);
 
+    // Progress from the bookStats cache instead of every session.
+    const statsByBook = await getBookStatsForOwner(ctx, userId, books);
     // Calculate progress for each book
     const booksWithProgress = await Promise.all(
       books.map(async (book) => {
-        const sessions = await ctx.db
-          .query("readingSessions")
-          .withIndex("by_book", (q) => q.eq("bookId", book._id))
-          .collect();
-
-        const progress = getBookProgressPercent(book, sessions);
+        const progress = statsByBook.get(book._id)!.progress;
 
         return {
           ...book,
@@ -869,29 +863,6 @@ export const deleteBook = mutation({
   },
 });
 
-/**
- * A book's progress and pages read, from the bookStats cache (kept fresh by
- * convex/readerStats.ts) so lists don't read every book's sessions. Falls
- * back to the sessions for a book that hasn't been cached yet.
- */
-async function getCachedBookProgress(ctx: QueryCtx, book: Doc<"books">) {
-  const cached = await ctx.db
-    .query("bookStats")
-    .withIndex("by_book", (q) => q.eq("bookId", book._id))
-    .unique();
-  if (cached) {
-    return { progress: cached.progress, pagesRead: cached.pagesRead };
-  }
-  const sessions = await ctx.db
-    .query("readingSessions")
-    .withIndex("by_book", (q) => q.eq("bookId", book._id))
-    .collect();
-  return {
-    progress: getBookProgressPercent(book, sessions),
-    pagesRead: getEffectivePagesReadForStats(book, sessions),
-  };
-}
-
 export const getPublicBooks = query({
   /** `limit`: newest public books only (the landing page shows a few). */
   args: { limit: v.optional(v.number()) },
@@ -915,7 +886,7 @@ export const getPublicBooks = query({
     // Calculate progress and filter creator info based on visibility flags
     const booksWithProgress = await Promise.all(
       books.map(async (book) => {
-        const { progress } = await getCachedBookProgress(ctx, book);
+        const { progress } = await getBookStats(ctx, book);
 
         // Filter creator info based on visibility flags
         const result: typeof book & {
@@ -959,7 +930,7 @@ export const getPublicBooksStats = query({
     let totalPagesRead = 0;
 
     for (const book of books) {
-      const { progress, pagesRead } = await getCachedBookProgress(ctx, book);
+      const { progress, pagesRead } = await getBookStats(ctx, book);
 
       totalPagesRead += pagesRead;
       const status = getBookStatus(progress, book.isArchived);
@@ -1085,16 +1056,18 @@ export const getBooksForProfile = query({
     );
     for (const book of books) book.creatorSlug = ownerSlug;
 
+    // Progress from the bookStats cache instead of every session.
+    const statsByBook = await getBookStatsForOwner(
+      ctx,
+      args.profileUserId,
+      books
+    );
+
     if (!isOwner) {
       const publicOnly = books;
       const booksWithProgress = await Promise.all(
         publicOnly.map(async (book) => {
-          const sessions = await ctx.db
-            .query("readingSessions")
-            .withIndex("by_book", (q) => q.eq("bookId", book._id))
-            .collect();
-
-          const progress = getBookProgressPercent(book, sessions);
+          const progress = statsByBook.get(book._id)!.progress;
 
           const result: typeof book & { progress: number } = {
             ...book,
@@ -1117,12 +1090,7 @@ export const getBooksForProfile = query({
 
     const booksWithProgress = await Promise.all(
       books.map(async (book) => {
-        const sessions = await ctx.db
-          .query("readingSessions")
-          .withIndex("by_book", (q) => q.eq("bookId", book._id))
-          .collect();
-
-        const progress = getBookProgressPercent(book, sessions);
+        const progress = statsByBook.get(book._id)!.progress;
 
         const result: typeof book & { progress: number } = {
           ...book,
@@ -1159,20 +1127,15 @@ export const getProfileStats = query({
 
     // Progress comes from the bookStats cache (one small row per book), so
     // this doesn't read every session and doesn't re-run on every logged day.
-    const cachedRows = await ctx.db
-      .query("bookStats")
-      .withIndex("by_user", (q) => q.eq("userId", args.profileUserId))
-      .collect();
-    const cachedByBook = new Map(cachedRows.map((row) => [row.bookId, row]));
-    const withProgress = await Promise.all(
-      allBooks.map(async (book) => {
-        const cached = cachedByBook.get(book._id);
-        const progress = cached
-          ? cached.progress
-          : (await getCachedBookProgress(ctx, book)).progress;
-        return { book, progress };
-      })
+    const statsByBook = await getBookStatsForOwner(
+      ctx,
+      args.profileUserId,
+      allBooks
     );
+    const withProgress = allBooks.map((book) => ({
+      book,
+      progress: statsByBook.get(book._id)!.progress,
+    }));
 
     let completed = 0;
     let inProgress = 0;
@@ -1224,7 +1187,7 @@ async function withPublicProgress(
   book: Doc<"books">,
   creatorSlug: string | undefined
 ) {
-  const { progress } = await getCachedBookProgress(ctx, book);
+  const { progress } = await getBookStats(ctx, book);
   return {
     ...book,
     progress,
@@ -1375,23 +1338,21 @@ export const getProfileBooksSummary = query({
       .collect();
     const books = isOwner ? allBooks : allBooks.filter((book) => book.isPublic);
 
-    return await Promise.all(
-      books.map(async (book) => {
-        const sessions = await ctx.db
-          .query("readingSessions")
-          .withIndex("by_book", (q) => q.eq("bookId", book._id))
-          .collect();
-        return {
-          _id: book._id,
-          name: book.name,
-          author: book.author,
-          tags: book.tags,
-          startDate: book.startDate,
-          endDate: book.endDate,
-          isArchived: book.isArchived,
-          progress: getBookProgressPercent(book, sessions),
-        };
-      })
+    // Progress from the bookStats cache instead of every session.
+    const statsByBook = await getBookStatsForOwner(
+      ctx,
+      args.profileUserId,
+      books
     );
+    return books.map((book) => ({
+      _id: book._id,
+      name: book.name,
+      author: book.author,
+      tags: book.tags,
+      startDate: book.startDate,
+      endDate: book.endDate,
+      isArchived: book.isArchived,
+      progress: statsByBook.get(book._id)!.progress,
+    }));
   },
 });

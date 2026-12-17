@@ -4,6 +4,7 @@ import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getClerkId, requireClerkId } from "./authHelpers";
 import { getBookProgressPercent } from "./bookProgress";
+import { getBookStats } from "./bookStatsCache";
 import { registerUserTags } from "./userTags";
 import { sanitizeTags } from "../lib/bookTags";
 import { getBookStatus } from "../lib/bookStatus";
@@ -121,11 +122,8 @@ export const getReadingPlan = query({
         // reveal the progress of a book the reader keeps private.
         const ownBook = book !== null && book.userId === plan.userId;
         if (ownBook && (isOwner || book.isPublic)) {
-          const sessions = await ctx.db
-            .query("readingSessions")
-            .withIndex("by_book", (q) => q.eq("bookId", book._id))
-            .collect();
-          progress = Math.round(getBookProgressPercent(book, sessions));
+          // Cached progress instead of every session.
+          progress = Math.round((await getBookStats(ctx, book)).progress);
           // Tracked but nothing logged yet still reads as "planned". An
           // unfinished book that was archived reads as "stopped".
           const bookStatus = getBookStatus(progress, book.isArchived);
@@ -291,9 +289,13 @@ export const getBooksReadInYear = query({
     if (!userId) return [];
     const prefix = `${args.year}-`;
 
+    // Logged days only: they decide which books were read this year and,
+    // with progress counting read days alone, each book's progress.
     const sessions = await ctx.db
       .query("readingSessions")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .withIndex("by_user_and_read", (q) =>
+        q.eq("userId", userId).eq("isRead", true)
+      )
       .collect();
     const readIds = new Set<Id<"books">>(
       sessions
