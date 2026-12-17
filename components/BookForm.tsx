@@ -678,17 +678,23 @@ export default function BookForm({
 
         {progressStyle === "chapters" && (
           <div className="space-y-4">
-            <label className="flex items-center">
-              <input
-                type="checkbox"
-                checked={ignorePages}
-                onChange={(e) => setIgnorePages(e.target.checked)}
-                className="mr-2 rounded border-input text-foreground focus:ring-ring"
-              />
-              <span className="text-sm text-foreground">
-                Ignore pages completely
-              </span>
-            </label>
+            <div>
+              <label className="flex items-center">
+                <input
+                  type="checkbox"
+                  checked={ignorePages}
+                  onChange={(e) => setIgnorePages(e.target.checked)}
+                  className="mr-2 rounded border-input text-foreground focus:ring-ring"
+                />
+                <span className="text-sm text-foreground">
+                  Ignore pages completely
+                </span>
+              </label>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Books that ignore pages don&apos;t count toward &ldquo;Pages
+                read&rdquo; on your profile. Keep pages to include them.
+              </p>
+            </div>
             <div>
               <label className="block text-sm font-medium text-foreground">
                 Total Chapters
