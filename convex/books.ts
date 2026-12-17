@@ -1157,13 +1157,20 @@ export const getProfileStats = query({
       .withIndex("by_user", (q) => q.eq("userId", args.profileUserId))
       .collect();
 
+    // Progress comes from the bookStats cache (one small row per book), so
+    // this doesn't read every session and doesn't re-run on every logged day.
+    const cachedRows = await ctx.db
+      .query("bookStats")
+      .withIndex("by_user", (q) => q.eq("userId", args.profileUserId))
+      .collect();
+    const cachedByBook = new Map(cachedRows.map((row) => [row.bookId, row]));
     const withProgress = await Promise.all(
       allBooks.map(async (book) => {
-        const sessions = await ctx.db
-          .query("readingSessions")
-          .withIndex("by_book", (q) => q.eq("bookId", book._id))
-          .collect();
-        return { book, progress: getBookProgressPercent(book, sessions) };
+        const cached = cachedByBook.get(book._id);
+        const progress = cached
+          ? cached.progress
+          : (await getCachedBookProgress(ctx, book)).progress;
+        return { book, progress };
       })
     );
 

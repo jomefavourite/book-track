@@ -27,9 +27,12 @@ async function computeReaderStats(ctx: MutationCtx, userId: string) {
       .query("books")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect(),
+    // Progress, streaks and pages only count read days.
     ctx.db
       .query("readingSessions")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .withIndex("by_user_and_read", (q) =>
+        q.eq("userId", userId).eq("isRead", true)
+      )
       .collect(),
   ]);
 

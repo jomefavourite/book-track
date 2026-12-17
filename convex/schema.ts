@@ -441,7 +441,9 @@ export default defineSchema({
     .index("by_book", ["bookId"])
     .index("by_book_and_date", ["bookId", "date"])
     .index("by_user", ["userId"])
-    .index("by_user_and_date", ["userId", "date"]),
+    .index("by_user_and_date", ["userId", "date"])
+    // Only a reader's logged days, for stats that ignore planned ones.
+    .index("by_user_and_read", ["userId", "isRead"]),
 
   /**
    * Per-reader summary for the leaderboard, kept up to date by
