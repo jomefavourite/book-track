@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ReflectionItem } from "../CommunityBookDetailPageClient";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 export default function CommunityBookReflectionsPageClient() {
   const params = useParams<{ slug: string; bookId: string }>();
@@ -23,13 +24,19 @@ export default function CommunityBookReflectionsPageClient() {
   const communityBookId = params.bookId as Id<"communityBooks">;
   const [reflectionSearch, setReflectionSearch] = useState("");
 
+  const { authResolved, isAuthenticated } = useConvexAuthGate();
   const { data: community } = useQuery({
-    ...convexQuery(api.communities.getCommunityBySlug, { slug }),
-    enabled: !!slug,
+    ...convexQuery(
+      api.communities.getCommunityBySlug,
+      authResolved && slug ? { slug } : "skip"
+    ),
   });
 
   const { data: book } = useQuery({
-    ...convexQuery(api.communities.getCommunityBook, { communityBookId }),
+    ...convexQuery(
+      api.communities.getCommunityBook,
+      authResolved ? { communityBookId } : "skip"
+    ),
     retry: false,
   });
 
@@ -38,10 +45,10 @@ export default function CommunityBookReflectionsPageClient() {
     isPending,
     error,
   } = useQuery({
-    ...convexQuery(api.communities.getCommunityBookReflections, {
-      communityBookId,
-    }),
-    enabled: Boolean(user),
+    ...convexQuery(
+      api.communities.getCommunityBookReflections,
+      isAuthenticated && user ? { communityBookId } : "skip"
+    ),
     retry: false,
   });
   const normalizedReflectionSearch = reflectionSearch.trim().toLocaleLowerCase();

@@ -12,6 +12,7 @@ import BookCard from "@/components/BookCard";
 import BookCardSkeleton from "@/components/BookCardSkeleton";
 import ArchivedBookCard from "@/components/ArchivedBookCard";
 import Navigation from "@/components/Navigation";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -109,6 +110,10 @@ type DashboardBook = {
 
 export default function Dashboard() {
   const { user, isLoaded } = useUser();
+  // Queried before Convex had the token, getBooks failed and the page flashed
+  // "No active books yet" before the real list arrived (see useConvexAuthGate).
+  const { isAuthenticated } = useConvexAuthGate();
+  const canQuery = isLoaded && isAuthenticated && !!user?.id;
   // The tab lives in the URL (?tab=archived) so it survives a refresh and can
   // be shared. Active is the default and keeps a clean URL.
   const router = useRouter();
@@ -124,41 +129,50 @@ export default function Dashboard() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
 
-  const { data: books, isPending: booksPending } = useQuery({
-    ...convexQuery(api.books.getBooks, {}),
-    enabled: isLoaded && !!user?.id && activeTab === "active",
+  const { data: books, error: booksError, refetch: refetchBooks } = useQuery({
+    // "skip" (not `enabled`) keeps the hidden tab's list from subscribing too.
+    ...convexQuery(
+      api.books.getBooks,
+      canQuery && activeTab === "active" ? {} : "skip"
+    ),
   });
 
-  const { data: archivedBooks, isPending: archivedPending } = useQuery({
-    ...convexQuery(api.books.getArchivedBooks, {}),
-    enabled: isLoaded && !!user?.id && activeTab === "archived",
+  const {
+    data: archivedBooks,
+    error: archivedError,
+    refetch: refetchArchived,
+  } = useQuery({
+    ...convexQuery(
+      api.books.getArchivedBooks,
+      canQuery && activeTab === "archived" ? {} : "skip"
+    ),
   });
 
 
   const { data: activity } = useQuery({
-    ...convexQuery(api.readingSessions.getReadingActivity, {
-      profileUserId: user?.id ?? "",
-    }),
-    enabled: isLoaded && !!user?.id,
+    ...convexQuery(
+      api.readingSessions.getReadingActivity,
+      canQuery && user?.id ? { profileUserId: user.id } : "skip"
+    ),
   });
 
   // Finished books are usually archived, so count them across ALL books
   // (getProfileStats includes archived ones), not just the active list.
   const { data: profileStats } = useQuery({
-    ...convexQuery(api.books.getProfileStats, {
-      profileUserId: user?.id ?? "",
-    }),
-    enabled: isLoaded && !!user?.id,
+    ...convexQuery(
+      api.books.getProfileStats,
+      canQuery && user?.id ? { profileUserId: user.id } : "skip"
+    ),
   });
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
-  const isPending = activeTab === "active" ? booksPending : archivedPending;
+  const currentList = activeTab === "active" ? books : archivedBooks;
+  const listError = activeTab === "active" ? booksError : archivedError;
+  const refetchList = activeTab === "active" ? refetchBooks : refetchArchived;
   const listBooks = useMemo(
-    () =>
-      ((activeTab === "active" ? books : archivedBooks) ??
-        []) as DashboardBook[],
-    [activeTab, books, archivedBooks]
+    () => (currentList ?? []) as DashboardBook[],
+    [currentList]
   );
   const activeBooks = useMemo(
     () => (books ?? []) as DashboardBook[],
@@ -213,7 +227,20 @@ export default function Dashboard() {
         );
 
   let content = null;
-  if (isPending && books === undefined) {
+  if (currentList === undefined && listError) {
+    content = (
+      <Card className="p-6 text-center sm:p-12">
+        <p className="mb-4 text-sm text-muted-foreground sm:text-lg">
+          Couldn&apos;t load your books.
+        </p>
+        <Button variant="outline" size="sm" onClick={() => refetchList()}>
+          Try again
+        </Button>
+      </Card>
+    );
+  } else if (currentList === undefined) {
+    // Until the list has actually loaded, keep the skeleton. Only real data
+    // may decide that there are no books.
     content = (
       <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, index) => (

@@ -42,6 +42,7 @@ import {
   dayIconFor,
   type DayBehavior,
 } from "@/lib/scheduleDayType";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type Role = "owner" | "admin" | "moderator" | "member";
 
@@ -162,28 +163,28 @@ export default function CommunityBookSchedulePageClient() {
   // Empty until the manager types a value; otherwise shows the computed average
   const [globalAmount, setGlobalAmount] = useState<string>("");
 
+  const { authResolved } = useConvexAuthGate();
   const { data: community } = useQuery({
-    ...convexQuery(api.communities.getCommunityBySlug, { slug }),
-    enabled: !!slug,
+    ...convexQuery(
+      api.communities.getCommunityBySlug,
+      authResolved && slug ? { slug } : "skip"
+    ),
   });
 
   const { data: book, isPending: bookPending } = useQuery({
-    ...convexQuery(api.communities.getCommunityBook, { communityBookId }),
+    ...convexQuery(
+      api.communities.getCommunityBook,
+      authResolved ? { communityBookId } : "skip"
+    ),
     retry: false,
   });
 
   const { data: schedule, isPending: schedulePending } = useQuery({
-    ...convexQuery(api.communitySchedule.getScheduleForBook, {
-      communityBookId,
-    }),
-    enabled: Boolean(book),
+    ...convexQuery(api.communitySchedule.getScheduleForBook, book ? { communityBookId } : "skip"),
   });
 
   const { data: dayLabels, isPending: labelsPending } = useQuery({
-    ...convexQuery(api.communityDayLabels.listForCommunityBook, {
-      communityBookId,
-    }),
-    enabled: Boolean(book),
+    ...convexQuery(api.communityDayLabels.listForCommunityBook, book ? { communityBookId } : "skip"),
   });
 
   const labelOptions = useMemo(

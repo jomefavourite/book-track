@@ -39,6 +39,7 @@ import {
 import { trackEvent } from "@/lib/analytics";
 import { SUPPORT_URL } from "@/lib/metadata";
 import { cn } from "@/lib/utils";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -190,13 +191,18 @@ export default function Navigation({
   activeNav,
 }: NavigationProps) {
   const { user, isLoaded, isSignedIn } = useUser();
+  const { isAuthenticated: isConvexAuthenticated } = useConvexAuthGate();
   const { setTheme, theme, resolvedTheme } = useTheme();
   const pathname = usePathname() ?? "/";
   const [mounted, setMounted] = useState(false);
 
   const { data: convexUser } = useQuery({
-    ...convexQuery(api.users.getCurrentUser, {}),
-    enabled: !!user?.id,
+    // "skip" until Convex has the auth token, not just Clerk's user, so the
+    // query isn't subscribed signed out first.
+    ...convexQuery(
+      api.users.getCurrentUser,
+      isConvexAuthenticated && user?.id ? {} : "skip"
+    ),
   });
 
   const profileHref = user?.id

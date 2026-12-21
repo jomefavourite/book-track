@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { toUserMessage } from "@/lib/errorMessage";
 import { trackActionFailed, trackEvent } from "@/lib/analytics";
 import { toast } from "@/components/ui/use-toast";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type PlanItem = {
   _id: Id<"plannedBooks">;
@@ -515,8 +516,12 @@ function PlanDialog({
     editing?.tags ?? (state.mode === "add" ? state.tags ?? [] : [])
   );
   const canSave = Boolean(title.trim()) || tags.length > 0;
+  const { isAuthenticated } = useConvexAuthGate();
   const { data: savedTags = [] } = useQuery(
-    convexQuery(api.userTags.getUserTags, {})
+    convexQuery(
+      api.userTags.getUserTags,
+      isAuthenticated ? {} : "skip"
+    )
   );
   const [year, setYear] = useState(editing?.year ?? (state.mode === "add" ? state.year : new Date().getFullYear()));
   const [month, setMonth] = useState<number | null>(
@@ -875,9 +880,12 @@ export default function ReadingPlan({
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
 
+  const { authResolved, isAuthenticated } = useConvexAuthGate();
   const { data, isPending } = useQuery({
-    ...convexQuery(api.readingPlans.getReadingPlan, { profileUserId }),
-    enabled: !!profileUserId,
+    ...convexQuery(
+      api.readingPlans.getReadingPlan,
+      authResolved && profileUserId ? { profileUserId } : "skip"
+    ),
   });
   const items = useMemo(() => (data ?? []) as PlanItem[], [data]);
 
@@ -922,8 +930,10 @@ export default function ReadingPlan({
   // Owner only: books read this year that aren't planned, so a favourite
   // read can be crowned without adding it to the plan first.
   const { data: readBooksData } = useQuery({
-    ...convexQuery(api.readingPlans.getBooksReadInYear, { year: activeYear }),
-    enabled: isOwnProfile,
+    ...convexQuery(
+      api.readingPlans.getBooksReadInYear,
+      isAuthenticated && isOwnProfile ? { year: activeYear } : "skip"
+    ),
   });
   const readBooks = (readBooksData ?? []) as ReadBook[];
 
@@ -1272,9 +1282,12 @@ export function ReadingPlanPreview({
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
 
+  const { authResolved } = useConvexAuthGate();
   const { data, isPending } = useQuery({
-    ...convexQuery(api.readingPlans.getReadingPlan, { profileUserId }),
-    enabled: !!profileUserId,
+    ...convexQuery(
+      api.readingPlans.getReadingPlan,
+      authResolved && profileUserId ? { profileUserId } : "skip"
+    ),
   });
   const items = (data ?? []) as PlanItem[];
 

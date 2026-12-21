@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WordItem } from "@/components/BookWords";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type SavedWord = FunctionReturnType<
   typeof api.bookWords.getProfileWords
@@ -37,8 +38,12 @@ export default function SavedWords({
   profileUserId: string;
   isOwnProfile: boolean;
 }) {
+  const { authResolved } = useConvexAuthGate();
   const { data: words = [], isPending } = useQuery(
-    convexQuery(api.bookWords.getProfileWords, { profileUserId }),
+    convexQuery(
+      api.bookWords.getProfileWords,
+      authResolved ? { profileUserId } : "skip"
+    ),
   );
   const [search, setSearch] = useState("");
 

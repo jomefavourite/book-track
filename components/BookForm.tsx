@@ -30,6 +30,7 @@ import DatePicker from "@/components/DatePicker";
 import CategoryPicker from "@/components/CategoryPicker";
 import { sanitizeTags } from "@/lib/bookTags";
 import { trackActionFailed, trackEvent } from "@/lib/analytics";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 interface BookFormProps {
   book?: {
@@ -70,9 +71,12 @@ export default function BookForm({
   const isEditMode = !!initialBook;
   const router = useRouter();
   const { user } = useUser();
+  const { isAuthenticated } = useConvexAuthGate();
   const { data: savedTags = [] } = useQuery({
-    ...convexQuery(api.userTags.getUserTags, {}),
-    enabled: !!user?.id,
+    ...convexQuery(
+      api.userTags.getUserTags,
+      isAuthenticated && user?.id ? {} : "skip"
+    ),
   });
   const queryClient = useQueryClient();
   const { mutateAsync: createBook } = useMutation({
@@ -132,10 +136,12 @@ export default function BookForm({
     mutationFn: useConvexMutation(api.readingPlans.linkPlannedBook),
   });
   const { data: plannedBook } = useQuery({
-    ...convexQuery(api.readingPlans.getPlannedBook, {
-      id: plannedBookId ?? "",
-    }),
-    enabled: !isEditMode && !!plannedBookId && !!user?.id,
+    ...convexQuery(
+      api.readingPlans.getPlannedBook,
+      isAuthenticated && !isEditMode && plannedBookId && user?.id
+        ? { id: plannedBookId }
+        : "skip"
+    ),
   });
   const currentMonthIndex = new Date().getMonth();
   const currentYear = new Date().getFullYear();

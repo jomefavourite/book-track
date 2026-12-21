@@ -59,6 +59,7 @@ import {
 import { Button } from "@/components/ui/button";
 import EditProfileDialog from "@/components/EditProfileDialog";
 import SocialLinksList, { toSocialLinks } from "@/components/SocialLinks";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type ProfileTab = "overview" | "books" | "plan" | "wishlist" | "words";
 
@@ -111,34 +112,46 @@ export default function UserProfilePage() {
     liveProfileUser ??
     (renameSnapshot && renameSnapshot.slug === slugOrId ? renameSnapshot : liveProfileUser);
 
+  // Owners see their private books and plans too, so wait until Convex knows
+  // who is asking (see useConvexAuthGate).
+  const { authResolved } = useConvexAuthGate();
+
   // Light rows for every book (Overview, topic chips, month filter, counts).
   // The Books tab grid itself loads full books a page at a time below.
   const { data: books = [], isPending: booksPending } = useQuery({
-    ...convexQuery(api.books.getProfileBooksSummary, {
-      profileUserId: profileUser?.clerkId ?? "",
-    }),
-    enabled: !!profileUser?.clerkId,
+    ...convexQuery(
+      api.books.getProfileBooksSummary,
+      authResolved && profileUser?.clerkId
+        ? { profileUserId: profileUser.clerkId }
+        : "skip"
+    ),
   });
 
   const { data: profileStats } = useQuery({
-    ...convexQuery(api.books.getProfileStats, {
-      profileUserId: profileUser?.clerkId ?? "",
-    }),
-    enabled: !!profileUser?.clerkId,
+    ...convexQuery(
+      api.books.getProfileStats,
+      authResolved && profileUser?.clerkId
+        ? { profileUserId: profileUser.clerkId }
+        : "skip"
+    ),
   });
 
   const { data: readingActivity } = useQuery({
-    ...convexQuery(api.readingSessions.getReadingActivity, {
-      profileUserId: profileUser?.clerkId ?? "",
-    }),
-    enabled: !!profileUser?.clerkId,
+    ...convexQuery(
+      api.readingSessions.getReadingActivity,
+      authResolved && profileUser?.clerkId
+        ? { profileUserId: profileUser.clerkId }
+        : "skip"
+    ),
   });
 
   const { data: readingPlan } = useQuery({
-    ...convexQuery(api.readingPlans.getReadingPlan, {
-      profileUserId: profileUser?.clerkId ?? "",
-    }),
-    enabled: !!profileUser?.clerkId,
+    ...convexQuery(
+      api.readingPlans.getReadingPlan,
+      authResolved && profileUser?.clerkId
+        ? { profileUserId: profileUser.clerkId }
+        : "skip"
+    ),
   });
 
   const isOwnProfile =
@@ -146,18 +159,22 @@ export default function UserProfilePage() {
 
   // Visitors get only public wishlist books (filtered server-side).
   const { data: wishlist } = useQuery({
-    ...convexQuery(api.wishlist.getWishlist, {
-      profileUserId: profileUser?.clerkId ?? "",
-    }),
-    enabled: !!profileUser?.clerkId,
+    ...convexQuery(
+      api.wishlist.getWishlist,
+      authResolved && profileUser?.clerkId
+        ? { profileUserId: profileUser.clerkId }
+        : "skip"
+    ),
   });
 
   // Visitors get only words saved on public books (filtered server-side).
   const { data: profileWords } = useQuery({
-    ...convexQuery(api.bookWords.getProfileWords, {
-      profileUserId: profileUser?.clerkId ?? "",
-    }),
-    enabled: !!profileUser?.clerkId,
+    ...convexQuery(
+      api.bookWords.getProfileWords,
+      authResolved && profileUser?.clerkId
+        ? { profileUserId: profileUser.clerkId }
+        : "skip"
+    ),
   });
 
   // The active tab lives in the URL (?tab=books / ?tab=plan) so it survives a
@@ -331,7 +348,8 @@ export default function UserProfilePage() {
     loadMore: loadMoreBooks,
   } = usePaginatedQuery(
     api.books.getProfileBooksPage,
-    profileUser?.clerkId
+    // Owners see private books too, so wait until Convex knows who is asking.
+    authResolved && profileUser?.clerkId
       ? {
           profileUserId: profileUser.clerkId,
           tag: selectedTag ?? undefined,

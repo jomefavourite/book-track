@@ -47,6 +47,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/utils";
 import { toUserMessage } from "@/lib/errorMessage";
 import { trackActionFailed, trackEvent } from "@/lib/analytics";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type WishlistItem = Doc<"wishlistBooks">;
 type Filter = "all" | "toGet" | "owned";
@@ -88,9 +89,12 @@ export default function Wishlist({
   profileUserId: string;
   isOwnProfile: boolean;
 }) {
+  const { authResolved } = useConvexAuthGate();
   const { data: items = [], isPending } = useQuery({
-    ...convexQuery(api.wishlist.getWishlist, { profileUserId }),
-    enabled: !!profileUserId,
+    ...convexQuery(
+      api.wishlist.getWishlist,
+      authResolved && profileUserId ? { profileUserId } : "skip"
+    ),
   });
   const [filter, setFilter] = useState<Filter>("all");
   const [editing, setEditing] = useState<WishlistItem | "new" | null>(null);

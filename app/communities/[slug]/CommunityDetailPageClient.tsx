@@ -58,6 +58,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { differenceInCalendarDays, format, startOfDay } from "date-fns";
 import { parseDateFromStorage } from "@/lib/dateUtils";
 import { cn } from "@/lib/utils";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type BookStatus = "upcoming" | "active" | "completed";
 
@@ -131,9 +132,12 @@ export default function CommunityDetailPageClient() {
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const { authResolved } = useConvexAuthGate();
   const { data: community, isPending } = useQuery({
-    ...convexQuery(api.communities.getCommunityBySlug, { slug }),
-    enabled: !!slug,
+    ...convexQuery(
+      api.communities.getCommunityBySlug,
+      authResolved && slug ? { slug } : "skip"
+    ),
   });
 
   const detail = community as CommunityDetail | null | undefined;
