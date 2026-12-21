@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DetailPageSkeleton } from "@/components/CommunityCardSkeleton";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type BookTab = "current" | "completed";
 
@@ -43,9 +44,12 @@ export default function CommunityAnalyticsPageClient() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
 
+  const { authResolved } = useConvexAuthGate();
   const { data: community, isPending: communityPending } = useQuery({
-    ...convexQuery(api.communities.getCommunityBySlug, { slug }),
-    enabled: !!slug,
+    ...convexQuery(
+      api.communities.getCommunityBySlug,
+      authResolved && slug ? { slug } : "skip"
+    ),
   });
 
   const detail = community as CommunityDetail | null | undefined;

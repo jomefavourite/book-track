@@ -23,6 +23,7 @@ import { calculateDailyPages } from "@/lib/readingCalculator";
 import CategoryPicker from "@/components/CategoryPicker";
 import { sanitizeTags } from "@/lib/bookTags";
 import { useUser } from "@clerk/nextjs";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type Role = "owner" | "admin" | "moderator" | "member";
 
@@ -61,13 +62,19 @@ export default function EditCommunityBookPageClient() {
   const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
 
+  const { authResolved, isAuthenticated } = useConvexAuthGate();
   const { data: community } = useQuery({
-    ...convexQuery(api.communities.getCommunityBySlug, { slug }),
-    enabled: !!slug,
+    ...convexQuery(
+      api.communities.getCommunityBySlug,
+      authResolved && slug ? { slug } : "skip"
+    ),
   });
 
   const { data: book, isPending: bookPending } = useQuery({
-    ...convexQuery(api.communities.getCommunityBook, { communityBookId }),
+    ...convexQuery(
+      api.communities.getCommunityBook,
+      authResolved ? { communityBookId } : "skip"
+    ),
     retry: false,
   });
 
@@ -96,8 +103,10 @@ export default function EditCommunityBookPageClient() {
   const generateUploadUrl = useConvexMutation(api.communities.generateUploadUrl);
   const { user } = useUser();
   const { data: savedTags = [] } = useQuery({
-    ...convexQuery(api.userTags.getUserTags, {}),
-    enabled: !!user?.id,
+    ...convexQuery(
+      api.userTags.getUserTags,
+      isAuthenticated && user?.id ? {} : "skip"
+    ),
   });
 
   const { mutateAsync: updateCommunityBook, isPending: updatePending } =

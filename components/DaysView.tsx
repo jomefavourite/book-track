@@ -65,6 +65,7 @@ import {
   BulkSelectOverlay,
   useBulkDaySelection,
 } from "./BulkDaySelection";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 interface DaysViewProps {
   bookId: Id<"books">;
@@ -103,11 +104,12 @@ export default function DaysView({
       ? book.totalChapters
       : null;
   const useChapterDropdown = chapterDropdownMax !== null;
+  const { authResolved } = useConvexAuthGate();
   const { data: sessionsQuery, isPending } = useQuery({
-    ...convexQuery(api.readingSessions.getSessionsForBook, {
-      bookId,
-    }),
-    enabled: true, // Allow querying even without auth (for public books)
+    ...convexQuery(
+      api.readingSessions.getSessionsForBook,
+      authResolved ? { bookId } : "skip"
+    ),
   });
   const communityBookId = book.communityBookId;
   // "skip" (not `enabled: false`) so personal books never send these

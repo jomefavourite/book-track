@@ -43,6 +43,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type Role = "owner" | "admin" | "moderator" | "member";
 
@@ -95,13 +96,19 @@ export default function CommunityBookDetailPageClient() {
     null
   );
 
+  const { authResolved, isAuthenticated } = useConvexAuthGate();
   const { data: community } = useQuery({
-    ...convexQuery(api.communities.getCommunityBySlug, { slug }),
-    enabled: !!slug,
+    ...convexQuery(
+      api.communities.getCommunityBySlug,
+      authResolved && slug ? { slug } : "skip"
+    ),
   });
 
   const { data: book, isPending: bookPending } = useQuery({
-    ...convexQuery(api.communities.getCommunityBook, { communityBookId }),
+    ...convexQuery(
+      api.communities.getCommunityBook,
+      authResolved ? { communityBookId } : "skip"
+    ),
     retry: false,
   });
 
@@ -110,31 +117,25 @@ export default function CommunityBookDetailPageClient() {
   const isManager = canManageBooks(viewerRole);
 
   const { data: myBookId } = useQuery({
-    ...convexQuery(api.communities.getMyTrackingForCommunityBook, {
-      communityBookId,
-    }),
-    enabled: Boolean(user && book),
+    ...convexQuery(
+      api.communities.getMyTrackingForCommunityBook,
+      isAuthenticated && user && book ? { communityBookId } : "skip"
+    ),
   });
 
   const { data: schedule = [] } = useQuery({
-    ...convexQuery(api.communitySchedule.getScheduleForBook, {
-      communityBookId,
-    }),
-    enabled: Boolean(book),
+    ...convexQuery(api.communitySchedule.getScheduleForBook, book ? { communityBookId } : "skip"),
   });
 
   const { data: dayLabels = [] } = useQuery({
-    ...convexQuery(api.communityDayLabels.listForCommunityBook, {
-      communityBookId,
-    }),
-    enabled: Boolean(book),
+    ...convexQuery(api.communityDayLabels.listForCommunityBook, book ? { communityBookId } : "skip"),
   });
 
   const { data: reflections = [] } = useQuery({
-    ...convexQuery(api.communities.getCommunityBookReflections, {
-      communityBookId,
-    }),
-    enabled: Boolean(user && book && isMember),
+    ...convexQuery(
+      api.communities.getCommunityBookReflections,
+      isAuthenticated && user && book && isMember ? { communityBookId } : "skip"
+    ),
     retry: false,
   });
 

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
 import { toUserMessage } from "@/lib/errorMessage";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 /**
  * A note about the whole book (themes, quotes, overall thoughts), alongside
@@ -26,8 +27,12 @@ export default function BookGeneralNote({
   bookIsPublic: boolean;
 }) {
   const { toast } = useToast();
+  const { authResolved } = useConvexAuthGate();
   const { data: note, isPending } = useQuery(
-    convexQuery(api.bookNotes.getBookNote, { bookId })
+    convexQuery(
+      api.bookNotes.getBookNote,
+      authResolved ? { bookId } : "skip"
+    )
   );
   const saved = note?.content ?? "";
   const isPrivate = note?.isPrivate ?? false;

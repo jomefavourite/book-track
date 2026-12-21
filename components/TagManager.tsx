@@ -18,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { sanitizeTags } from "@/lib/bookTags";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 /**
  * Settings card for managing the user's reusable tag vocabulary: add new tags
@@ -29,9 +30,12 @@ export default function TagManager() {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const { isAuthenticated } = useConvexAuthGate();
   const { data: tags = [], isPending } = useQuery({
-    ...convexQuery(api.userTags.getUserTags, {}),
-    enabled: !!user?.id,
+    ...convexQuery(
+      api.userTags.getUserTags,
+      isAuthenticated && user?.id ? {} : "skip"
+    ),
   });
 
   const createTag = useConvexMutation(api.userTags.createUserTag);

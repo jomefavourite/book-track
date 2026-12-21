@@ -7,6 +7,7 @@ import { Id } from "@/convex/_generated/dataModel";
 import { useUser } from "@clerk/nextjs";
 import { useParams, useRouter } from "next/navigation";
 import BookForm from "@/components/BookForm";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 import { FormPageSkeleton } from "@/components/CommunityCardSkeleton";
 import Link from "next/link";
 import Navigation from "@/components/Navigation";
@@ -21,10 +22,16 @@ export default function EditBookPage({
   const { user, isLoaded } = useUser();
   const bookId = params.id as Id<"books">;
   
-  const { data: book, isPending } = useQuery({
-    ...convexQuery(api.books.getBook, { bookId }),
-    enabled: isLoaded && !!user?.id,
-  });
+  const { isAuthenticated } = useConvexAuthGate();
+
+  // "skip" until Convex has the token: signed out, a private book comes back
+  // null and the page flashed "not found" before the form.
+  const { data: book, isPending } = useQuery(
+    convexQuery(
+      api.books.getBook,
+      isLoaded && user?.id && isAuthenticated ? { bookId } : "skip"
+    )
+  );
 
   if (!isLoaded) {
     return (

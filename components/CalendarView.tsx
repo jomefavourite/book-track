@@ -76,6 +76,7 @@ import {
 } from "./BulkDaySelection";
 import { trackEvent } from "@/lib/analytics";
 import { useReplanDays } from "@/lib/useReplanDays";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 interface CalendarViewProps {
   bookId: Id<"books">;
@@ -117,11 +118,12 @@ export default function CalendarView({
       ? book.totalChapters
       : null;
   const useChapterDropdown = chapterDropdownMax !== null;
+  const { authResolved } = useConvexAuthGate();
   const { data: sessionsQuery, isPending } = useQuery({
-    ...convexQuery(api.readingSessions.getSessionsForBook, {
-      bookId,
-    }),
-    enabled: true, // Allow querying even without auth (for public books)
+    ...convexQuery(
+      api.readingSessions.getSessionsForBook,
+      authResolved ? { bookId } : "skip"
+    ),
   });
   const communityBookId = book.communityBookId;
   // "skip" (not `enabled: false`) so personal books never send these

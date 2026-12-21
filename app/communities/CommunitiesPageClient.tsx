@@ -12,6 +12,7 @@ import {
   Search,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 import Navigation from "@/components/Navigation";
 import { CommunityCardSkeletonGrid } from "@/components/CommunityCardSkeleton";
 import {
@@ -185,16 +186,22 @@ function CommunityCard({ community }: { community: CommunityPreview }) {
 
 export default function CommunitiesPageClient() {
   const { user, isLoaded } = useUser();
+  const { authResolved, isAuthenticated } = useConvexAuthGate();
 
-  const { data: myCommunities, isPending: myPending } = useQuery({
-    ...convexQuery(api.communities.getMyCommunities, {}),
-    enabled: !!user?.id,
-  });
+  // "skip" until Convex has the token. Queried signed out, this failed and the
+  // page flashed "You are not a member of any community yet".
+  const { data: myCommunities, error: myError } = useQuery(
+    convexQuery(
+      api.communities.getMyCommunities,
+      isAuthenticated && user?.id ? {} : "skip"
+    )
+  );
 
-  const { data: communities, isPending: discoveryPending } = useQuery({
-    ...convexQuery(api.communities.discoverCommunities, {}),
-    enabled: true,
-  });
+  // Public, but each card shows the viewer's role, so wait until Convex knows
+  // who is asking.
+  const { data: communities, isPending: discoveryPending } = useQuery(
+    convexQuery(api.communities.discoverCommunities, authResolved ? {} : "skip")
+  );
 
   const ownedCommunityIds = new Set(
     ((myCommunities as CommunityPreview[] | undefined) ?? []).map(
@@ -258,7 +265,11 @@ export default function CommunitiesPageClient() {
               <h2 className="mb-4 text-lg font-semibold text-foreground">
                 Your communities
               </h2>
-              {!isLoaded || myPending ? (
+              {myCommunities === undefined && myError ? (
+                <Card className="p-6 text-sm text-muted-foreground">
+                  Couldn&apos;t load your communities. Refresh to try again.
+                </Card>
+              ) : !isLoaded || myCommunities === undefined ? (
                 <CommunityCardSkeletonGrid count={2} />
               ) : ((myCommunities as CommunityPreview[] | undefined) ?? [])
                   .length === 0 ? (

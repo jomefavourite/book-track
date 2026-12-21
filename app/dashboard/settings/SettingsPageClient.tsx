@@ -22,6 +22,7 @@ import { FormPageSkeleton } from "@/components/CommunityCardSkeleton";
 import TagManager from "@/components/TagManager";
 import DeleteAccountSection from "@/components/DeleteAccountSection";
 import SupportCard from "@/components/SupportCard";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 const DEFAULT_REMINDER_TIME = "20:00";
 const DEFAULT_TIMEZONE = "Africa/Lagos";
@@ -100,9 +101,12 @@ export default function SettingsPage() {
   const [testSuccess, setTestSuccess] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const { isAuthenticated } = useConvexAuthGate();
   const { data: settings, isPending: settingsPending } = useQuery({
-    ...convexQuery(api.reminders.getReminderSettings, {}),
-    enabled: isLoaded && isSignedIn,
+    ...convexQuery(
+      api.reminders.getReminderSettings,
+      isAuthenticated && isLoaded && isSignedIn ? {} : "skip"
+    ),
   });
 
   const updateReminderSettingsMutation = useConvexMutation(

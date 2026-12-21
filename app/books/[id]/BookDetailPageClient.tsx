@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { convexQuery, useConvexMutation } from "@convex-dev/react-query";
 import { api } from "@/convex/_generated/api";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 import { Id } from "@/convex/_generated/dataModel";
 import { useUser, SignInButton } from "@clerk/nextjs";
 import { format, differenceInCalendarDays } from "date-fns";
@@ -105,6 +106,7 @@ export default function BookDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useUser();
+  const { authResolved } = useConvexAuthGate();
   const bookId = params.id as Id<"books">;
   const [copied, setCopied] = useState(false);
   const [copiedReflections, setCopiedReflections] = useState(false);
@@ -127,20 +129,24 @@ export default function BookDetailPage() {
     isPending,
     error,
   } = useQuery({
-    ...convexQuery(api.books.getBook, { bookId }),
-    enabled: true, // Allow querying even without auth (for public books)
+    // Works signed out (public books), but wait until Convex knows who is
+    // asking: run signed out first, an owner's private book comes back null
+    // and the "private book" message flashes before the book loads.
+    ...convexQuery(api.books.getBook, authResolved ? { bookId } : "skip"),
     retry: false, // Don't retry on error to show private book message
   });
 
   // Get reading sessions for progress calculation
-  const { data: sessions = [], isSuccess: sessionsLoaded } = useQuery({
-    ...convexQuery(api.readingSessions.getSessionsForBook, {
-      bookId,
-    }),
-    enabled: Boolean(
+  // "skip" rather than `enabled`: the Convex bridge subscribes to every query
+  // it sees, enabled or not.
+  const { data: sessions = [], isSuccess: sessionsLoaded } = useQuery(
+    convexQuery(
+      api.readingSessions.getSessionsForBook,
       book && (book.isPublic || (user?.id && book.userId === user.id))
-    ),
-  });
+        ? { bookId }
+        : "skip"
+    )
+  );
 
   const isOwner = user?.id && book?.userId === user.id;
   const isPublicBook = book?.isPublic;
@@ -169,11 +175,11 @@ export default function BookDetailPage() {
   );
 
   const { data: reflections = [] } = useQuery({
-    ...convexQuery(api.readingSessions.getReflectionsForBook, {
-      bookId,
-    }),
-    enabled: Boolean(
+    ...convexQuery(
+      api.readingSessions.getReflectionsForBook,
       book && (isOwner || (book.isPublic && book.shareMergedReflection))
+        ? { bookId }
+        : "skip"
     ),
     retry: false,
   });
@@ -390,10 +396,12 @@ export default function BookDetailPage() {
 
   // Saved words share the book's visibility. Visitors only get the tab when
   // there is something to read.
-  const { data: savedWords = [] } = useQuery({
-    ...convexQuery(api.bookWords.getWordsForBook, { bookId }),
-    enabled: Boolean(canSeeReflections),
-  });
+  const { data: savedWords = [] } = useQuery(
+    convexQuery(
+      api.bookWords.getWordsForBook,
+      canSeeReflections ? { bookId } : "skip"
+    )
+  );
   const showWordsTab = canEdit || (isPublicBook && savedWords.length > 0);
   const dailyNotesVisibility: "public" | "community" | "private" =
     book?.shareMergedReflection

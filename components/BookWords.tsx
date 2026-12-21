@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
 import { toUserMessage } from "@/lib/errorMessage";
 import { trackEvent } from "@/lib/analytics";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 /** Kept in sync with MAX_WORD_LENGTH / MAX_MEANING_LENGTH in convex/bookWords.ts */
 const MAX_WORD_LENGTH = 100;
@@ -38,8 +39,12 @@ export default function BookWords({
   bookIsPublic: boolean;
 }) {
   const { toast } = useToast();
+  const { authResolved } = useConvexAuthGate();
   const { data: words = [], isPending } = useQuery(
-    convexQuery(api.bookWords.getWordsForBook, { bookId }),
+    convexQuery(
+      api.bookWords.getWordsForBook,
+      authResolved ? { bookId } : "skip"
+    ),
   );
   const [word, setWord] = useState("");
   const [meaning, setMeaning] = useState("");

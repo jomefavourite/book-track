@@ -24,13 +24,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 const CONFIRM_PHRASE = "DELETE";
 
 export default function DeleteAccountSection() {
   const { signOut } = useClerk();
+  const { isAuthenticated } = useConvexAuthGate();
   const { data: blockers, isPending } = useQuery(
-    convexQuery(api.account.getDeletionBlockers, {})
+    convexQuery(
+      api.account.getDeletionBlockers,
+      isAuthenticated ? {} : "skip"
+    )
   );
   const [open, setOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");

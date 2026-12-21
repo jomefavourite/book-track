@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import LoadMoreOnScroll from "@/components/LoadMoreOnScroll";
 import { POINTS } from "@/lib/readingStreak";
 import { cn } from "@/lib/utils";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type LeaderboardData = FunctionReturnType<
   typeof api.leaderboard.getStreakLeaderboard
@@ -40,8 +41,12 @@ export const HOW_RANKING_WORKS_ID = "how-ranking-works";
  */
 function useStreakLeaderboard(limit: number) {
   const [today] = useState(() => format(new Date(), "yyyy-MM-dd"));
+  const { authResolved } = useConvexAuthGate();
   return useQuery({
-    ...convexQuery(api.leaderboard.getStreakLeaderboard, { today, limit }),
+    ...convexQuery(
+      api.leaderboard.getStreakLeaderboard,
+      authResolved ? { today, limit } : "skip"
+    ),
     placeholderData: keepPreviousData,
   });
 }

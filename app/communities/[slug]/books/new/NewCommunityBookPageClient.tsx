@@ -24,6 +24,7 @@ import { calculateDailyPages } from "@/lib/readingCalculator";
 import CategoryPicker from "@/components/CategoryPicker";
 import { sanitizeTags } from "@/lib/bookTags";
 import { useUser } from "@clerk/nextjs";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type Role = "owner" | "admin" | "moderator" | "member";
 
@@ -78,14 +79,19 @@ export default function NewCommunityBookPageClient() {
 
   const generateUploadUrl = useConvexMutation(api.communities.generateUploadUrl);
   const { user } = useUser();
+  const { authResolved, isAuthenticated } = useConvexAuthGate();
   const { data: savedTags = [] } = useQuery({
-    ...convexQuery(api.userTags.getUserTags, {}),
-    enabled: !!user?.id,
+    ...convexQuery(
+      api.userTags.getUserTags,
+      isAuthenticated && user?.id ? {} : "skip"
+    ),
   });
 
   const { data: community, isPending } = useQuery({
-    ...convexQuery(api.communities.getCommunityBySlug, { slug }),
-    enabled: !!slug,
+    ...convexQuery(
+      api.communities.getCommunityBySlug,
+      authResolved && slug ? { slug } : "skip"
+    ),
   });
 
   const detail = community as CommunityDetail | null | undefined;

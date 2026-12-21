@@ -59,6 +59,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
 import DayLabelsSettings from "@/components/DayLabelsSettings";
+import { useConvexAuthGate } from "@/lib/useConvexAuthGate";
 
 type Role = "owner" | "admin" | "moderator" | "member";
 
@@ -459,9 +460,12 @@ export default function CommunitySettingsPageClient() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
 
+  const { authResolved } = useConvexAuthGate();
   const { data: community, isPending } = useQuery({
-    ...convexQuery(api.communities.getCommunityBySlug, { slug }),
-    enabled: !!slug,
+    ...convexQuery(
+      api.communities.getCommunityBySlug,
+      authResolved && slug ? { slug } : "skip"
+    ),
   });
 
   const detail = community as CommunityDetail | null | undefined;
